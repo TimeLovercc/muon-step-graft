@@ -29,3 +29,12 @@
 2. `autorun cycle-start ar-02f22669 --critic codex --critique '<短板>' --action '<行动>'`
 3. 统筹子代理并行执行，持续用 `autorun heartbeat ar-02f22669 --action '<进展>'` 上报。
 4. 独立验收（只合净增益、退步回滚）后执行 `autorun cycle-end ar-02f22669 <cycle_id> --verdict ... --net-gain ... --gpu-hours ... --commit ...`，立刻进入下一轮。
+
+## 交接（主会话 ar-02f22669，2026-12-27 18:52 EST，第 1 轮结束）
+
+- **第 1 轮（cy-f6de21e3，improved，0 GPU-h，commit bd6f7e7）**：Stage 0 完成。pilot_seed 加固进 `scripts/`，Stage 1 预注册 `prereg/stage1_prereg.md` 已冻结（`prereg/frozen_manifest.json`），18:50 EST 用 `panes.py send meta` 发给 sv0 请求 G1 检查。红队与验收报告在 `tasks/critiques/`（c1_codex.md、c1_literature.md、c1_verify_codex.md）。CPU 证据在 `results/stage0/`。
+- **等待中**：sv0 对预注册的检查回复（会以消息进入本会话）。收到 OK 后：向 sv1 发 READY round 1（`panes.py send sv1`；内容：base olmo2-1b，1–2 卡、绝不用 GPU 0，ledger CAP=30 card-h，smoke→stageA→phase1，峰值显存未测、smoke 测，下载已完成无新增，`bash bash/run_stage1.sh --smoke|--stageA|--phase1` 加 `GPUS=`，STOP 文件 `/home/zzg5107/muon_step_graft_work/olmo2-1b/outputs/STOP`，停机规则=门控 exit 7 或账本封顶 exit 4）。拿到 GO 后按顺序跑；smoke 后读 `outputs/smoke_gate.json`，stageA 后读 `outputs/stageA_gate.json` 和 `stageA_samples.json`（读 8 条真实输出），phase1 结束前不看 `gate.json`。
+- **工作目录**：`/home/zzg5107/muon_step_graft_work/olmo2-1b/`（data、outputs）；venv/uv 缓存在 `/home/zzg5107/muon_step_graft_work/{venv,uv_cache}`；HF 缓存在 /data（OLMo-2-1B 5.94 GB 已下载）。
+- **Codex 用法**：`codex exec --ephemeral -s read-only -m gpt-6.1-sol -C <worktree> "<prompt>" < /dev/null > <file> 2>&1`（默认模型 gpt-6.2-sol 在 mmc 不可用）。
+- **第 2 轮计划**（不依赖 sv0）：(a) Codex 只读挑刺冻结后的预注册，专找"会让第一轮 GPU 白花"的缺陷（门控功效、DEV 选 LR 噪声、OLMo-2 中期训练含 GSM 类数据的影响）；(b) 为后备/第二家族底座 smollm3-3b 准备 `bash/run_stage1_smollm3.sh` 与 CPU 预检（下载 6.15 GB 到 /data 前先确认 /data 余量 ≥ 底线 + 10 GB），保持队列里有 1 个预备任务；改动 `scripts/*.py` 会使冻结失效，须重新冻结并告知 sv0。
+- **教训**：在等待进程的 shell 里用 `pgrep -f '<pattern>'` 会匹配到自己；按 PID 等（`while kill -0 PID`）。
