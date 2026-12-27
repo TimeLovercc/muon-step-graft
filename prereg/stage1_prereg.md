@@ -127,16 +127,29 @@ nothing is tuned on a base to make a gap appear.
    a grid edge adds one level (x2 or /2) beyond it, once.
 2. Aux-lr sweep, seed 0, at each arm's DEV-best matrix lr: aux in {3e-6, 1e-5, 3e-5, 1e-4} (covers Can Muon's 5e-5 regime); edge
    adds one level (x or / sqrt 10), once.
-3. Seeds 1 and 2 at the equal_aux cell (both arms at aux 1e-5) and at the tuned_aux cell (each arm at its own DEV-best aux).
-4. Readings (`readout.py gate`, seeds 0-2, TEST): gap = A - B (points); 95 % CI from 10,000 paired bootstrap draws (TEST clusters
-   and seed indices resampled jointly for both arms; seed s fixes the same data order in every arm).
-   PASS iff, for BOTH equal_aux and tuned_aux: gap >= 2.0 points, CI low > 0, gap >= 2 x max seed std; and no DEV-best lr or aux
-   still at a grid edge. Forgetting gap B - A is reported with its CI, not gating. reversed = CI high < 0 (Muon better), reported.
-5. Seeds for Stage 1b, fixed before any graft run: from the equal_aux bootstrap, the projected half-width of a ratio at f = 0.8
-   with n seeds is 1.96 SE_3 sqrt(3/n) sqrt(1 + 0.8^2) / gap; Stage 1b uses the smallest n in {3, 5} with half-width <= 0.35,
-   else 5 seeds labelled underpowered.
+3. One alternation (cycle 2 revision): if an arm's DEV-best aux is not 1e-5, its matrix lr is re-chosen at that aux over
+   {b/2, b, 2b} (b = step-1 best; one registered edge extension). The tuned_aux cell is (re-chosen matrix lr, DEV-best aux).
+   The aux lr is not re-swept after the alternation; joint optimality is not claimed.
+4. Early stop: a DEV-best (matrix lr, aux lr, or re-chosen matrix lr) still at a grid edge after its extension can never pass
+   the gate, so phase 1 stops at once (exit 7) and launches nothing more.
+5. Seeds 1 and 2 at the equal_aux cell (both arms at aux 1e-5) and at the tuned_aux cell.
+6. Readings (`readout.py gate`, TEST): gap = A - B (points). 95 % CI = gap +- t(0.975, df) sqrt(v_seed + v_clu), where v_seed is
+   the variance over seeds of the paired per-seed gaps / n_seeds (seed s fixes the same data order in every arm), v_clu the
+   variance over the 919 TEST clusters of the seed-averaged paired gap / 919, and df the Welch-Satterthwaite value (about 2
+   when seed noise dominates, so three seeds with one outlier cannot pass). The paired cluster+seed bootstrap interval is
+   reported beside it (cycle 2: the percentile bootstrap alone undercovers with 3 seeds).
+   Status of each reading: pass (gap >= 2.0 and CI low > 0), reversed (CI high < 0), no_gap (CI high < 2.0), else
+   underpowered. Gate PASS iff both equal_aux and tuned_aux are pass and no DEV-best is at a grid edge. Forgetting gap B - A is
+   reported with its CI, not gating. DEV lr-choice stability (share of 1,000 DEV-cluster resamples picking the same matrix lr)
+   is reported.
+7. Registered extension, once: if the gate does not pass with seeds 0-2, no DEV-best is at an edge, and neither reading is
+   reversed or no_gap (so at least one is underpowered), seeds 3 and 4 run at all four gate cells and `gate --seeds 0,1,2,3,4`
+   is final. This adds seeds, never tunes.
+8. Seeds for Stage 1b, fixed before any graft run: with se_g = sqrt(v_seed + v_clu) of the equal_aux reading at the gate's
+   n_g seeds, the projected half-width of a ratio at f = 0.8 with n seeds is 1.96 se_g sqrt(n_g / n) sqrt(1 + 0.8^2) / gap;
+   Stage 1b uses the smallest n in {3, 5} (at least n_g) with half-width <= 0.35, else 5 seeds labelled underpowered.
 
-Limitation: lr and aux lr are tuned coordinate-wise (matrix lr at aux 1e-5, then aux lr at that matrix lr), not jointly.
+Limitation: lr and aux lr are tuned coordinate-wise with one alternation, not jointly.
 
 If the gate fails: no graft run on that base; the result (including a tuned_aux-only failure, which would replicate Bagai et
 al. on a second family) is reported to sv0 and the user, and the next base needs its own READY.
@@ -172,8 +185,9 @@ reading from the locked records before it is reported.
 
 Measured nothing yet. Estimate for olmo2-1b on RTX PRO 6000 Blackwell: ~0.75 card-h training + ~0.2 card-h evals per run.
 - Round 1 (this READY): precheck (CPU), smoke (~0.5 card-h, budget 1.0), Stage A (base evals + 2 runs, budget 6), phase 1
-  (14-24 runs). Hard ledger cap `CAP=30` card-h cumulative in `bash/run_stage1.sh`; Stage A's projection gate stops before
-  phase 1 if measured job time x worst-case phase-1 jobs would pass the cap.
+  (26 runs on the path without extensions; extensions add at most 6 sweep runs and 8 seed runs). Hard ledger cap `CAP=40`
+  card-h cumulative in `bash/run_stage1.sh` (sv0 G6: first round <= 30-40); Stage A's projection gate stops before phase 1 if
+  measured job time x 26 + spent would pass the cap, and the ledger cap stops any extension that would.
 - Round 2 (separate READY after the gate): phase 2, 12-16 sweep runs + 6(n-1) seed runs, about 20 card-h at n = 3 and 32 at
   n = 5; the cap is raised only with that READY.
 - Process: sv0 checks this prereg and the frozen diff; READY/GO through sv1 per round; never GPU 0; mmc 3-card cap; whole-card
@@ -197,6 +211,10 @@ eval scripts; empty sessions and ledger after each job. Stage A: base full evals
 by the main session before phase 1 is requested.
 
 ## 9. Changes from the auto-pilot registration of 2026-12-27 07:11 PST (pilot_seed/)
+
+Cycle 2 revision (after `tasks/critiques/c2_codex.md`, still before any GPU number): gate CI by Welch-Satterthwaite t over
+seed and cluster variance with status labels and one registered seed extension; one matrix-lr alternation at the tuned aux;
+registered early stop when a DEV-best is stuck at a grid edge; round-1 cap 40 card-h.
 
 Made before any GPU number exists, in response to sv0 G0-G6, the Codex red team and the literature check:
 learning rates chosen on DEV clusters, never on the reading set (was: GSM8K test); GSM-Plus perturbations added to the ruler

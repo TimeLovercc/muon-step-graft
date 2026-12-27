@@ -12,13 +12,21 @@ Run grid (seed 0 unless said otherwise; every run of every arm is evaluated on G
 
   gate  (Stage 1a, sv0 G2 StartCheck). Two readings, seeds 0-2, both must pass:
           equal_aux : A and B at their DEV-best matrix lr, both at AUX_MAIN               (sv0 G2: one frozen aux lr)
-          tuned_aux : A and B each at its DEV-best matrix lr and its own DEV-best aux lr   (Bagai et al. 2026 control)
-        gap = A - B on TEST strict accuracy (points); paired bootstrap 95% CI (TEST items and seed indices resampled jointly
-        for both arms, since seed s fixes the same data order in every arm). PASS iff gap >= MIN_GAP, CI low > 0 and
-        gap >= 2 x max seed std. reversed = CI high < 0 (Muon better).
-        seeds_for_full: from the equal_aux bootstrap only (no graft run exists yet), the projected half-width of a ratio with
-        numerator and denominator of this precision, at f = 0.8, for n = 3 and 5 seeds (SE scaled by sqrt(3/n)); Stage 1b uses
-        the smallest n with half-width <= 0.35, else 5 seeds flagged underpowered.
+          tuned_aux : A and B each at its own DEV-best aux lr and the DEV-best matrix lr re-chosen at that aux lr
+                      (one alternation: matrix lrs b/2, b, 2b at the chosen aux, one registered edge extension; Bagai et al.)
+        gap = A - B on TEST strict accuracy (points). 95% CI = gap +- t(0.975, df) sqrt(v_seed + v_clu), with
+        v_seed = var over seeds of the paired per-seed gaps / n_seeds (seed s fixes the same data order in every arm),
+        v_clu = var over TEST clusters of the seed-averaged paired gap / n_clusters, df by Welch-Satterthwaite. The paired
+        cluster+seed bootstrap interval is reported beside it. Status per reading: pass (gap >= MIN_GAP and CI low > 0),
+        reversed (CI high < 0), no_gap (CI high < MIN_GAP), else underpowered. Gate PASS iff both readings pass and no
+        DEV-best (matrix lr, aux lr, tuned matrix lr) is at a grid edge; a DEV-best still at an edge after its extension stops
+        phase 1 at once (gate_doomed).
+        extension_needed (registered, once): gate not passed with seeds 0-2, no edge, and neither reading reversed or no_gap
+        (so at least one is underpowered) -> seeds 3, 4 at all four cells, then `gate --seeds 0,1,2,3,4` is final.
+        dev_lr_stability: share of 1,000 DEV-cluster resamples that pick the same matrix lr (descriptive).
+        seeds_for_full: from the equal_aux variance terms only (no graft run exists yet), the projected half-width of a ratio
+        with numerator and denominator of this precision, at f = 0.8, for n = 3 and 5 seeds (SE scaled by sqrt(n_gate/n));
+        Stage 1b uses the smallest n with half-width <= 0.35 (at least the gate's seed count), else 5 flagged underpowered.
   full  (Stage 1b). All arms at AUX_MAIN and DEV-best matrix lr.
           f_C = (C-B)/(A-B)  f_E = (E-B)/(A-B)  a_CE = (C-E)/(A-B)  r_D = (A-D)/(A-B)  f_S = (S-B)/(A-B)
         Intervals for ratios are bootstrap-inverted (Fieller-type): tau is in the 95% set iff 0 lies inside the 2.5-97.5
@@ -52,6 +60,7 @@ import os
 import sys
 
 import numpy as np
+from scipy.stats import t as student_t
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 N_GSM = 1319
@@ -176,6 +185,40 @@ def best_aux(out, arm):
     return aux, accs, edge
 
 
+def tuned_grid(out, arm):
+    """Matrix lrs at the arm's DEV-best aux lr: just b when that aux is AUX_MAIN, else [b/2, b, 2b] plus one edge extension."""
+    b = best_lr(out, arm)[0]
+    aux = best_aux(out, arm)[0]
+    if aux == AUX_MAIN:
+        return [b]
+    base = [b / 2, b, 2 * b]
+    dirs = [run_dir(out, arm, lr, aux, 0) for lr in base]
+    if not all(evaluated(d) for d in dirs):
+        return base
+    return extend(base, [dev_acc(d) for d in dirs], 2.0)
+
+
+def best_tuned_lr(out, arm):
+    aux = best_aux(out, arm)[0]
+    g = tuned_grid(out, arm)
+    accs = [dev_acc(run_dir(out, arm, lr, aux, 0)) for lr in g]
+    lr, edge = pick(g, accs)
+    return lr, accs, edge and len(g) > 1
+
+
+def gate_doomed(out, after):
+    """Registered early stop: a DEV-best still at a grid edge after its extension can never pass the gate."""
+    checks = {"matrix": lambda a: best_lr(out, a)[2], "aux": lambda a: best_aux(out, a)[2],
+              "tuned": lambda a: best_tuned_lr(out, a)[2]}
+    order = ["matrix", "aux", "tuned"]
+    edges = {f"{a}_{k}": bool(checks[k](a)) for k in order[:order.index(after) + 1] for a in ("adamw", "muon")}
+    if any(edges.values()):
+        json.dump({"pass": False, "reason": f"DEV-best at a grid edge after its extension ({after} search)", "edges": edges},
+                  open(os.path.join(out, "gate.json"), "w"), indent=1)
+        return True
+    return False
+
+
 def diverged_cells(out, cells, seeds):
     return [run_dir(out, arm, lr, aux, s) for arm, lr, aux in cells.values() for s in seeds if diverged(run_dir(out, arm, lr, aux, s))]
 
@@ -238,18 +281,37 @@ def gap_reading(G, CS, base_cs, info, a, b, seeds, rng):
         ig, it, sp = draws(rng, base_cs, len(seeds))
         bg.append(100 * (G[a][sp][:, ig].mean() - G[b][sp][:, ig].mean()))
         bf.append(forgetting(CS, base_cs, b, it, sp) - forgetting(CS, base_cs, a, it, sp))
-    cg = pct_ci(bg)
-    thr = 2 * max(info[a]["test_seed_std"], info[b]["test_seed_std"])
-    return {"A": info[a], "B": info[b], "gap_A_minus_B_points": gap, "gap_ci95": cg, "two_x_seed_std": thr,
-            "forget_gap_B_minus_A_points": fgap, "forget_gap_ci95": pct_ci(bf),
-            "pass": bool(gap >= MIN_GAP and cg[0] > 0 and gap >= thr), "reversed_muon_better": bool(cg[1] < 0)}
+    n, N = len(seeds), G[a].shape[1]
+    per_seed = 100 * (G[a].mean(1) - G[b].mean(1))
+    per_clu = 100 * (G[a].mean(0) - G[b].mean(0))
+    v_seed, v_clu = per_seed.var(ddof=1) / n, per_clu.var(ddof=1) / N
+    df = (v_seed + v_clu) ** 2 / (v_seed ** 2 / (n - 1) + v_clu ** 2 / (N - 1))
+    half = float(student_t.ppf(0.975, df)) * (v_seed + v_clu) ** 0.5
+    cg = [gap - half, gap + half]
+    status = ("pass" if gap >= MIN_GAP and cg[0] > 0 else "reversed" if cg[1] < 0 else "no_gap" if cg[1] < MIN_GAP else
+              "underpowered")
+    return {"A": info[a], "B": info[b], "gap_A_minus_B_points": gap, "gap_ci95": cg, "df": float(df),
+            "per_seed_gap": per_seed.tolist(), "v_seed": float(v_seed), "v_clu": float(v_clu), "gap_boot_ci95": pct_ci(bg),
+            "forget_gap_B_minus_A_points": fgap, "forget_gap_ci95": pct_ci(bf), "status": status, "pass": status == "pass"}
+
+
+def dev_lr_stability(out, arm, rng):
+    g = grid(out, arm)
+    rows = [None if diverged(run_dir(out, arm, lr, AUX_MAIN, 0)) else gsm(run_dir(out, arm, lr, AUX_MAIN, 0))[DEV] for lr in g]
+    chosen = best_lr(out, arm)[0]
+    same = 0
+    for _ in range(1000):
+        idx = rng.integers(0, len(DEV), len(DEV))
+        same += pick(g, [None if r is None else float(r[idx].mean()) for r in rows])[0] == chosen
+    return same / 1000
 
 
 def gate(out, seeds):
     la, lb = best_lr(out, "adamw"), best_lr(out, "muon")
     xa, xb = best_aux(out, "adamw"), best_aux(out, "muon")
+    ta, tb = best_tuned_lr(out, "adamw"), best_tuned_lr(out, "muon")
     cells = {"A_eq": ("adamw", la[0], AUX_MAIN), "B_eq": ("muon", lb[0], AUX_MAIN),
-             "A_tuned": ("adamw", la[0], xa[0]), "B_tuned": ("muon", lb[0], xb[0])}
+             "A_tuned": ("adamw", ta[0], xa[0]), "B_tuned": ("muon", tb[0], xb[0])}
     bad = diverged_cells(out, cells, seeds)
     if bad:
         json.dump({"pass": False, "reason": "diverged run at a selected cell", "runs": bad}, open(os.path.join(out, "gate.json"), "w"), indent=1)
@@ -260,19 +322,27 @@ def gate(out, seeds):
     rng = np.random.default_rng(12345)
     eq = gap_reading(G, CS, base_cs, info, "A_eq", "B_eq", seeds, rng)
     tuned = gap_reading(G, CS, base_cs, info, "A_tuned", "B_tuned", seeds, rng)
-    se3 = (eq["gap_ci95"][1] - eq["gap_ci95"][0]) / (2 * 1.96)
-    halfw = {n: 1.96 * se3 * (3 / n) ** 0.5 * (1 + 0.8 ** 2) ** 0.5 / max(eq["gap_A_minus_B_points"], 1e-9) for n in (3, 5)}
+    se_g = (eq["v_seed"] + eq["v_clu"]) ** 0.5
+    n_g = len(seeds)
+    halfw = {n: 1.96 * se_g * (n_g / n) ** 0.5 * (1 + 0.8 ** 2) ** 0.5 / max(eq["gap_A_minus_B_points"], 1e-9) for n in (3, 5)}
     n_full = next((n for n in (3, 5) if halfw[n] <= 0.35), 5)
-    eq["seeds_for_full"] = {"projected_halfwidth_at_f0.8": halfw, "n_seeds": n_full, "underpowered": bool(halfw[5] > 0.35)}
-    edges = {"adamw_lr": la[2], "muon_lr": lb[2], "adamw_aux": xa[2], "muon_aux": xb[2]}
+    eq["seeds_for_full"] = {"projected_halfwidth_at_f0.8": halfw, "n_seeds": max(n_full, n_g), "underpowered": bool(halfw[5] > 0.35)}
+    edges = {"adamw_lr": bool(la[2]), "muon_lr": bool(lb[2]), "adamw_aux": bool(xa[2]), "muon_aux": bool(xb[2]),
+             "adamw_tuned_lr": bool(ta[2]), "muon_tuned_lr": bool(tb[2])}
+    stab = {arm: dev_lr_stability(out, arm, rng) for arm in ("adamw", "muon")}
+    passed = bool(eq["pass"] and tuned["pass"] and not any(edges.values()))
+    decisive_against = {eq["status"], tuned["status"]} & {"reversed", "no_gap"}
+    extension = bool(not passed and n_g == 3 and not any(edges.values()) and not decisive_against)
     res = {"seeds": seeds, "n_dev": len(DEV), "n_test": len(TEST), "dev_seed0": {"adamw_lr": la[1], "muon_lr": lb[1],
            "adamw_aux": xa[1], "muon_aux": xb[1]}, "grids": {"adamw": grid(out, "adamw"), "muon": grid(out, "muon"),
-           "adamw_aux": auxgrid(out, "adamw"), "muon_aux": auxgrid(out, "muon")}, "best_at_grid_edge": edges,
-           "equal_aux": eq, "tuned_aux": tuned, "pass": bool(eq["pass"] and tuned["pass"] and not any(edges.values()))}
+           "adamw_aux": auxgrid(out, "adamw"), "muon_aux": auxgrid(out, "muon"), "adamw_tuned": tuned_grid(out, "adamw"),
+           "muon_tuned": tuned_grid(out, "muon")}, "cells": cells, "best_at_grid_edge": edges, "dev_lr_stability": stab,
+           "equal_aux": eq, "tuned_aux": tuned, "pass": passed, "extension_needed": extension}
     json.dump(res, open(os.path.join(out, "gate.json"), "w"), indent=1)
-    print(json.dumps({"pass": res["pass"], "best_at_grid_edge": edges, "seeds_for_full": eq["seeds_for_full"],
-                      **{k: {x: res[k][x] for x in ["gap_A_minus_B_points", "gap_ci95", "two_x_seed_std", "pass",
-                                                     "reversed_muon_better", "forget_gap_B_minus_A_points", "forget_gap_ci95"]}
+    print(json.dumps({"pass": passed, "extension_needed": extension, "best_at_grid_edge": edges, "dev_lr_stability": stab,
+                      "seeds_for_full": eq["seeds_for_full"],
+                      **{k: {x: res[k][x] for x in ["gap_A_minus_B_points", "gap_ci95", "df", "gap_boot_ci95", "status",
+                                                     "forget_gap_B_minus_A_points", "forget_gap_ci95"]}
                          for k in ["equal_aux", "tuned_aux"]}}, indent=1))
 
 

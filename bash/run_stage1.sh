@@ -21,7 +21,7 @@ BASE=olmo2-1b
 WORK=/home/zzg5107/muon_step_graft_work/$BASE
 OUT="$WORK/outputs"
 DATA="$WORK/data"
-CAP=30
+CAP=40
 HARD_TIMEOUT_H=34
 MODE="$1"
 mkdir -p "$OUT" "$DATA"

@@ -50,7 +50,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from proctree import MARKER, SHIM_POLL_S, job_procs, kill_all, marked_procs, pid_is_marked, session_procs  # noqa: E402
 from optim_graft import CALIB_STEPS  # noqa: E402
-from readout import AUX_MAIN, FULL_ARMS, SCALE_ARM, auxgrid, best_aux, best_lr, grid, run_dir  # noqa: E402
+from readout import (AUX_MAIN, FULL_ARMS, SCALE_ARM, auxgrid, best_aux, best_lr, best_tuned_lr, gate_doomed, grid,  # noqa: E402
+                     run_dir, tuned_grid)
 
 PY = [sys.executable, "-I"]
 TRAIN_CAP_H, EVAL_CAP_H = 3.0, 1.0
@@ -425,7 +426,9 @@ def stage_a(R):
              + jsonf(f"{d}/cs/commonsense_summary.json")["wall_s"] for d in dirs]  # each segment's own clock: pauses never count
     t_job = max(seg_s) / 3600 + 0.05
     R.est_h = 1.2 * t_job
-    phase1_jobs = 10 + 8 + 8  # worst case: 2 x (5 + 1 extension) - 2 done matrix runs, 2 x (3 + 1) aux runs, 2 seeds x 2 cells x 2 arms
+    phase1_jobs = 8 + 6 + 4 + 8  # path without extensions: rest of both matrix grids, 3 new aux runs per arm, 2 alternation runs
+    # per arm, seeds 1-2 at 2 cells x 2 arms; every extension (at most 2 + 2 + 2 runs, and the gate's seeds 3-4 at 4 cells) is
+    # bounded by the ledger cap instead
     gate = {"base_gsm_items": jsonf(f"{R.out}/base/gsm8k/gsm8k_summary.json")["n"] == 8 * 1319,
             "runs_parse_ge_0.95": all(r["parse_rate_strict"] >= 0.95 for r in runs),
             "runs_gsm8k_acc_ge_0.30": all(r["acc_strict_gsm8k"] >= 0.30 for r in runs),
@@ -453,12 +456,32 @@ def phase1(R):
         raise Halt(6, "the Stage-A gate has not passed; phase 1 not started")
     restore_est(R)
     gate_arms = ("adamw", "muon")
+
+    def doomed(after):
+        if gate_doomed(R.out, after):
+            R.event("registered gate cannot pass: DEV-best at a grid edge after its extension", after=after)
+            raise Halt(7, "registered gate cannot pass on this base (grid edge); nothing more is launched")
+
+    def cells():
+        return sorted({(arm, best_lr(R.out, arm)[0], AUX_MAIN) for arm in gate_arms} |
+                      {(arm, best_tuned_lr(R.out, arm)[0], best_aux(R.out, arm)[0]) for arm in gate_arms})
+
+    def gate_readout(seeds):
+        rc = subprocess.run(PY + [f"{HERE}/readout.py", R.out, "gate", "--seeds", seeds], stdout=subprocess.DEVNULL).returncode
+        assert rc == 0, rc
+
     settle(R, lambda: [(arm, lr, AUX_MAIN, 0) for arm in gate_arms for lr in grid(R.out, arm)])
+    doomed("matrix")
     settle(R, lambda: [(arm, best_lr(R.out, arm)[0], aux, 0) for arm in gate_arms for aux in auxgrid(R.out, arm)])
-    settle(R, lambda: [(arm, best_lr(R.out, arm)[0], aux, s) for arm in gate_arms
-                       for aux in sorted({AUX_MAIN, best_aux(R.out, arm)[0]}) for s in (1, 2)])
-    rc = subprocess.run(PY + [f"{HERE}/readout.py", R.out, "gate", "--seeds", "0,1,2"], stdout=subprocess.DEVNULL).returncode
-    assert rc == 0, rc
+    doomed("aux")
+    settle(R, lambda: [(arm, lr, best_aux(R.out, arm)[0], 0) for arm in gate_arms for lr in tuned_grid(R.out, arm)])
+    doomed("tuned")
+    settle(R, lambda: [(arm, lr, aux, s) for arm, lr, aux in cells() for s in (1, 2)])
+    gate_readout("0,1,2")
+    if jsonf(f"{R.out}/gate.json")["extension_needed"]:
+        R.event("registered gate extension: seeds 3-4 at the four gate cells")
+        settle(R, lambda: [(arm, lr, aux, s) for arm, lr, aux in cells() for s in (3, 4)])
+        gate_readout("0,1,2,3,4")
     passed = jsonf(f"{R.out}/gate.json")["pass"]
     R.event("registered gate (G2 StartCheck)", passed=passed)
     if not passed:
