@@ -1,0 +1,24 @@
+{
+ "base": "olmo2-1b",
+ "scripts_sha": "111d2fd6d052196dcc444e50aefe4375db810a38d048f9e25e29a9d820d20753",
+ "code_sha": "a29dde412e0cb0fa2d9a4e938d83a45957f1c7dbc3b1a9227dd66df9644c8b0b",
+ "file_sha": {
+  "bases.py": "e802dd0b95c8961005c2b9f0f573ef70df9388569b9ed37f4210555be981c834",
+  "build_subset.py": "33551e4126a6cc51138b53524cc13edcd22a83abfbed9f57b6c3a15e5885d620",
+  "drop_model.py": "940737b7a875c52327d1e68ac8a15539e9a70cbbf9edbfb3c0edc4f7b073c54e",
+  "eval_commonsense.py": "93ed2f03e330ca5096b22b0f6364a328bf5ed8e2f57bc91d26fb7400a65d1d4a",
+  "eval_gsm8k.py": "184a8a2533c25e25295ddc14fa6c03a1742891b497a381ff97fe9c8cc1cb0a61",
+  "guard_selftest.py": "c5245cb2299dd90cccf3c8b9216443390812b3e294af1f5eb6e00594a506e8ae",
+  "job_shim.py": "60434dbec40e5fbd6ae95fbf33f529e1e2949aa66d92992a81f9a9a3ed4b9ccf",
+  "optim_graft.py": "4486f1b1667fb9c39ae7de0db3f1144ba96c3657274f45819e686c6e828febf5",
+  "precheck.py": "65d030d3894028d72a6d625484aabd50e0c742639cacc7b4c3b17979541946f0",
+  "proctree.py": "705956d8bd687f04b42afe575f0a59649c3de3ec65120a341ae903719ed92c02",
+  "queue_runner.py": "37ff9bdf8fbe1852f21073b2450d6c211d61efcee886262818b20bbe91d45274",
+  "readout.py": "a95dd38e90af47fdf1a9fdca2517db8bf329bdad3dbed7b5ed9bab62177fa28d",
+  "train.py": "1e59e73d4df8533d1b97708ba9d63291c67dc9687b3277db5bfd7f7f3fe48b5e"
+ },
+ "launcher_sha": "c87a845f4cb3460b828e1f7db02312bbe6802530cc57168fbd1d535b8f70b326",
+ "uv_lock_sha": "d8aef299ae06586eda5ff6806fd460d538ab0d948c19f78a8a029bd95c89b30c",
+ "data_sha": "0bee3ad9d34c47ab54c5c62beb81c8e25ba838cfc194cc25188951080c791a0c",
+ "frozen_at": "2026-12-27T18:45:58-0500"
+}

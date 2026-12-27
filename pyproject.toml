@@ -1,0 +1,17 @@
+[project]
+name = "muon-step-graft"
+version = "0.1.0"
+description = "muon-step-graft Stage 1: AdamW vs RMS-matched Muon vs per-matrix grafts (C, D, E, S) for full fine-tuning of an AdamW-pretrained base on MetaMathQA"
+requires-python = "==3.12.*"
+dependencies = [
+  "torch==2.14.0",
+  "vllm==0.36.0",
+  "transformers==5.27.1",
+  "lm-eval[hf]==0.4.13",
+  "datasets==5.2.0",
+  "accelerate==1.16.0",
+  "psutil==7.2.2",
+  "numpy",
+  "tokenizers",
+  "huggingface_hub",
+]

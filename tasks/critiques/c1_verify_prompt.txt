@@ -1,0 +1,15 @@
+Read-only verification. Do NOT modify any file. You are an independent, hostile verifier for an ICML experiment preregistration.
+
+Inputs in the current directory:
+- prereg/stage1_prereg.md: the Stage 1 preregistration to be frozen.
+- scripts/: the production code (optim_graft.py, train.py, bases.py, eval_gsm8k.py, eval_commonsense.py, readout.py, queue_runner.py, drop_model.py, precheck.py, build_subset.py, job_shim.py, proctree.py, guard_selftest.py) and bash/run_stage1.sh.
+- pilot_seed/: the earlier reference implementation (diff scripts/ against pilot_seed/scripts/ to see what changed).
+- tasks/critiques/c1_codex.md: the previous red-team report on pilot_seed (P0/P1 issues).
+
+Tasks:
+1. For each P0 and P1 item in tasks/critiques/c1_codex.md, state RESOLVED / PARTIAL / OPEN with file:line evidence in the new code or prereg.
+2. Check that the code implements the prereg exactly: arm update rules (A-E, S incl. the 51..100 calibration window and freeing AdamW moments), DEV/TEST cluster split and that GSM8K test clusters used for lr choice are never used for readings, cluster scoring (8 items per cluster), the gate (both equal_aux and tuned_aux readings, paired seed+cluster bootstrap, pass rule, grid-edge rule), the seeds_for_full rule, the Fieller-type ratio intervals, verdict thresholds incl. r_D in both branches, sensitivity checks, forgetting gating, code_sha / frozen manifest enforcement, model deletion after both evals, maintenance window guard, GPU_RELEASE.
+3. Find NEW bugs introduced by the changes (cite file:line, quote code, give a concrete failing scenario). Especially: queue_runner settle() loops and grid extension termination, readout.grid() recursion via best_lr of the scale arm, diverged-run handling end to end, stage_a timing estimate using file mtimes, the bash launcher's setsid/timeout/process-group handling, eval_gsm8k numeric scoring with Fraction (e.g. '1,000', '$5', '3/5', '0.6', '193.333' vs gold '193.33', negative numbers, trailing '.'), GSM-Plus cluster mapping by seed_question text.
+4. List anything the prereg promises that the code does not do, or vice versa.
+
+Output markdown with sections: "## P0/P1 status", "## Prereg-code mismatches", "## New bugs", "## Verdict" (one line: READY-FOR-SV0 or NOT-READY with the blocking items). Be terse and specific.

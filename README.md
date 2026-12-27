@@ -16,14 +16,34 @@ If grafting recovers the gap (and mirror grafting inherits it), Stage 2 tests wh
 
 ## Directory Layout
 
-- `BRIEF.md`: Full scientific brief, verified 12-month prior-art table, reviewer pre-emption checklist, and governance rules.
-- `STATUS.md`: Append-only chronological experiment and governance log.
-- `overview.json`: Machine-checked Doubao research-map project card (`doubao-overview-check overview.json`).
-- `pilot_seed/`: Checklist-passed reference implementation copied verbatim from Idea Lab auto-pilot `pil-8029b0d5bdb5` (`08efad3b-d241-4235-baf3-b158cbcb6c47/ready/`) for audit, hardening, and reuse under `sv0`/`sv1` governance.
-- `prereg/`: Frozen preregistration documents (created in Stage 0 before GPU runs).
-- `scripts/`, `bash/`: Production experiment, evaluation, and blind-verification scripts.
-- `results/`: Committed locked summary tables and JSON readouts.
-- `tasks/`: Auto Run contract, cycle ledger, and Codex red-team critiques.
+- `BRIEF.md`: scientific brief, prior-art table, reviewer pre-emption checklist, governance rules.
+- `prereg/stage1_prereg.md`: Stage 1 preregistration (arms A-E and S, ruler, gate, verdict rules, compute, governance);
+  `prereg/frozen_manifest.json` (written by `bash/run_stage1.sh --freeze`) fixes the code every GPU stage may run.
+- `scripts/`: production code. `optim_graft.py` (six update rules), `train.py` (one arm / lr / aux lr / seed), `bases.py` (frozen
+  base table), `eval_gsm8k.py` (GSM8K test + 7 GSM-Plus perturbations per question, cluster-tagged), `eval_commonsense.py`
+  (5 forgetting tasks), `drop_model.py` (deletes a run's model after both evals), `readout.py` (registered gate / full / pareto
+  readings), `queue_runner.py` + `job_shim.py` + `proctree.py` (card-hour ledger, process-tree guard, stages), `precheck.py`
+  and `guard_selftest.py` (CPU checks), `build_subset.py` (MetaMathQA 100k subset).
+- `bash/run_stage1.sh`: the end-to-end Stage 1 recipe for one frozen base (paths, base and cap hardcoded).
+- `pilot_seed/`: the auto-pilot's reference implementation, kept byte-identical for comparison (not run).
+- `results/`: committed locked readouts (copied from the work dir after each verified reading).
+- `tasks/`: Auto Run contract and red-team / verification reports (`tasks/critiques/`).
+- Work dir (not in git): `mmc:/home/zzg5107/muon_step_graft_work/<base>/` holds data, `outputs/` (ledger, logs, runs, gate and
+  readout JSON); the base snapshot lives in the HF cache on `/data`.
+
+## Usage (mmc)
+
+```
+bash bash/run_stage1.sh --precheck            # CPU: env, downloads, subset sha, precheck.py, guard self-test
+bash bash/run_stage1.sh --freeze              # write prereg/frozen_manifest.json, then commit it with the prereg
+GPUS=2 bash bash/run_stage1.sh --smoke        # after sv0 check + sv1 GO only; never GPU 0
+GPUS=2,3 bash bash/run_stage1.sh --stageA     # then --phase1 (gate), and after a passed gate and a new GO --phase2
+touch /home/zzg5107/muon_step_graft_work/olmo2-1b/outputs/STOP   # yield at the next segment boundary
+```
+
+Caveats: any edit to `scripts/*.py` after freezing makes every GPU stage refuse to start until the prereg is re-frozen with
+sv0; the runner prints no scores (read `gate.json` / `readout_seeds<n>.json` only after a phase ends); the round-1 ledger cap is
+`CAP=30` card-h in `bash/run_stage1.sh`.
 
 ## Governance & Usage
 
