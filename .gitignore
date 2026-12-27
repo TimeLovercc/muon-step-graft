@@ -1,0 +1,9 @@
+outputs/
+tmp/
+.venv/
+__pycache__/
+*.pyc
+*.pt
+*.bin
+*.safetensors
+.DS_Store

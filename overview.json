@@ -1,0 +1,26 @@
+{
+  "updated_at": "2026-12-27T18:02:00-05:00",
+  "one_liner": "检验 AdamW 与 Muon 在预训练与微调之间互换时、调好全局学习率后仍残余的性能掉分与额外遗忘，究竟来自更新几何冲突，还是来自各权重矩阵的相对步长失配；先用 2x2 逐矩阵嫁接隔离因果，再验证免二阶矩显存的静态逐矩阵学习率倍数校准。",
+  "status": "2026-12-27 18:02 美东：用户批准由 Idea Lab 3b2053b1 独立立项为 muon-step-graft（mgs）并启动 mmc 自动运行，取代先前的自动先导排队 pil-8029b0d5bdb5。当前处于 Stage 0（0 GPU），主会话将审计 pilot_seed 代码、核查缓存底座与辅助参数组混淆、完成 Codex 异构红队挑刺并向 sv0 提交 Stage 1 冻结预注册；尚未授权写论文。",
+  "paper": null,
+  "card": {
+    "run_state": "running",
+    "stage": "question",
+    "main_exp": "尚未运行新 GPU 实验。Stage 1 计划在 AdamW 预训练的公开底座（优先核查 mmc 已缓存底座与 Qwen2.5-1.5B / Llama-2-7B 差距前提）上统一四臂的嵌入/归一化/输出头辅助 AdamW 设置，先验证 AdamW 与 Muon 全局最优学习率下存在清晰差距，再用 2x2 双向逐矩阵嫁接（Muon 方向配 AdamW 逐矩阵更新范数，及镜像臂）在 GSM8K 与五项常识遗忘上分离步长分配与更新几何；若支持步长分配，Stage 2 检验静态一次性逐矩阵学习率倍数校准、完整学习遗忘帕累托前沿及 Muon 预训练转 AdamW 微调反向。",
+    "contribution": null,
+    "comment": "直击 2026 优化器热点（Kimi K2 与 Can Muon 等均将跨阶段切换吃亏归为几何冲突）。若逐矩阵步长校准成立，就能用极简倍数校准让 AdamW 预训练公开模型直接使用省显存的 Muon 全参微调；若否定，则首次为几何修正提供排除步长混淆后的因果证据。暂未授权写 paper/，先拿干净盲审实验结果。",
+    "decisions": [],
+    "development": [
+      {
+        "title": "独立立项与 mmc Auto Run 启动（12/27）",
+        "text": "基于 Idea Lab 高分卡片 3b2053b1（review_rating=8，已完成近 12 个月查新），用户于 2026-12-27 18:00 美东批准立项为 muon-step-graft（mgs）并启动 mmc 自动运行，同时导入原自动先导 pil-8029b0d5bdb5 已通过清单检查的参考代码至 pilot_seed/ 并通知 sv0 与 sv1 取代原自动先导排队。"
+      }
+    ],
+    "history": [
+      {
+        "at": "2026-12-27T18:02:00-05:00",
+        "change": "由 Idea Lab 3b2053b1 独立立项并初始化仓库与 pilot_seed/，启动 mmc 自动运行进入 Stage 0 审计与预注册。"
+      }
+    ]
+  }
+}
