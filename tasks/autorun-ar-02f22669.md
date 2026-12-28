@@ -43,3 +43,7 @@
 - Codex 二次挑刺（`tasks/critiques/c2_codex.md`）3 个 P1 已修：门控区间改为 Satterthwaite t（状态 pass/reversed/no_gap/underpowered，underpowered 时补种子 3-4 一次）、tuned_aux 回调一次矩阵 LR、边界注定失败即 exit 7；CAP 30→40。重冻结后约 18:59 EST 再次通知 sv0 改查 ed1ca0c。
 - 仍在等 sv0 回复；收到 OK 后按第 1 轮交接里的 READY 内容发 sv1（CAP 改为 40）。下一轮候选：smollm3-3b 预备任务（launcher + CPU 预检），或 sv0 提出的修改。
 - **清空后重启**（2026-12-27 19:0x EST 写）：重读 `BRIEF.md`、本文件两节交接、`prereg/stage1_prereg.md`、`tasks/critiques/c2_codex.md`；本会话没有在跑的后台 shell 或 Codex，无需重挂等待（GPU 1 上的 expdrop_probe 进程属于别的项目，勿动）；sv0 的回复会作为消息进入；当前冻结提交 ed1ca0c，账本上限 CAP=40。
+
+### sv0 裁决后（2026-12-27 19:18 EST）
+- sv0 19:11 EST 带条件接受（裁决全文 `mmc:/home/zzg5107/orca/workspaces/idea-survey/main/tmp/sv0-job/ruling-mgs-stage1-prereg.txt`）。C1-C4、W1-W4、R1 已在一次重新冻结提交 1220ec4 中完成（code_sha 变为 f9358885，因 train.py 注释改动），diff 已发 sv0 复核；HEAD 9d25ad3。
+- **下一步**：等 sv0 对 diff 的 OK；然后向 sv1 发 READY round 1（三次启动：--smoke、--stageA、--phase1，每次有 START/END；CAP 40；一卡一任务；READY 须声明 smoke 实测的训练 max_memory_reserved、vLLM 0.40 x 卡、lm_eval 0.45 x 卡；phase1 只在 smoke_gate ok、stageA_gate ok 且主会话读过 stageA_samples.json 后启动；rc 9 停在 04:25 前的需 07:05 后由 sv1 决定重启）。任何非 PASS 的门控结果（看 gate.json 的 cause）先报 sv0，再申请下一个底座。
