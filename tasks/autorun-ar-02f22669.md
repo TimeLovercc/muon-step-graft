@@ -78,3 +78,7 @@
 - **round 1 新读法**：1220ec4 的 smoke 把最长批放在第 1 步（优化器状态尚未创建），smoke 的 max_memory_reserved 低估全程峰值；smoke 后给 sv1 报峰值时加上"最长批激活 − 常规批激活"的余量（可从 smoke 各臂 max_mem 与 horizon_train 的差估）。
 - **重冻结提交（phase-1 END 后）**：除清单、CAP、冻结行外，还要改 run_stage1.sh:12 注释里的 "C, D, E, S"（与 CAP 同文件）。若 sv0 不接受 6112883，则回退到 6afb4ed+377907b 合并。
 - **等待中**：sv1 对 round 1 的 GO（卡条件已收紧）；sv0 对 phase2-rev 6112883 与 smollm3-base 16dd4b0 的复核。无后台 shell、无子代理在跑。
+
+### 第 6 轮（cy-8eb8b338，进行中，2026-12-27 20:50 EST）
+- 挑刺沿用 c5_agy P1#4（Stage 2 无代码、无预注册草案）。一个子代理在新分支 `TimeLovercc/stage2-dev`（worktree `/home/zzg5107/orca/workspaces/muon_step_graft/stage2-dev`，自 phase2-rev 6112883）起草 `prereg/stage2_prereg.md`（H1 / H0 / 门控失败三条路径），在 optim_graft.py 加 S2、W2、动量匹配臂与显式 wd，扩展 precheck.py 做 CPU 参考校验（结果在 `results/stage2_design/`）。不冻结、不碰 personal。
+- 若清空时子代理仍在跑：重启后 `git -C /home/zzg5107/orca/workspaces/muon_step_graft/stage2-dev log --oneline -3` 看是否已提交；回报后主会话复核（现有臂逐位一致、新臂对参考的误差、每轮卡时 ≤ 50），再决定是否随 sv0 下一次复核一起送审（不要为它单独打扰 sv0）。
