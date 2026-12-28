@@ -51,7 +51,7 @@ sys.path.insert(0, HERE)
 from proctree import MARKER, SHIM_POLL_S, job_procs, kill_all, marked_procs, pid_is_marked, session_procs  # noqa: E402
 from optim_graft import CALIB_STEPS  # noqa: E402
 from readout import (AUX_MAIN, FULL_ARMS, SCALE_ARM, auxgrid, best_aux, best_lr, best_tuned_lr, gate_doomed,  # noqa: E402
-                     gate_seed_plan, grid, run_dir, tuned_grid)
+                     c_tuned_cell, gate_seed_plan, grid, run_dir, tuned_grid)
 
 PY = [sys.executable, "-I"]
 TRAIN_CAP_H, EVAL_CAP_H = 3.0, 1.0
@@ -504,7 +504,7 @@ def phase1(R):
 
 def phase2(R):
     """Graft-arm sweeps (seed 0), then seeds 1..n-1 for every arm whose search finished inside its grid and for the gate's
-    tuned cells when they differ from its equal-aux cells (cycle 3). If C or D ends its search at a grid edge (or with no
+    tuned cells when they differ from its equal-aux cells (cycle 3), plus C at B_tuned's aux lr, seeds 0..n-1 (cycle 4). If C or D ends its search at a grid edge (or with no
     non-diverged run), the primary verdict can only be inconclusive: exit 7 before any seed run (registered early stop)."""
     R.begin("phase2", None)
     g = jsonf(f"{R.out}/gate.json")
@@ -516,14 +516,16 @@ def phase2(R):
     complete = {arm: not best_lr(R.out, arm)[2] for arm in SCALE_ARM}
     cells = [tuple(g["cells"][k]) for k in ("A_eq", "B_eq", "A_tuned", "B_tuned")]
     tuned = [c for c in cells[2:] if c not in cells[:2]]
-    json.dump({**plan, "graft_search_complete": complete, "tuned_cells_trained": tuned}, open(f"{R.out}/phase2_plan.json", "w"),
-              indent=1)
+    c_tuned = [c_tuned_cell(g, best_lr(R.out, "graft_c")[0])] if tuned and complete["graft_c"] else []
+    json.dump({**plan, "graft_search_complete": complete, "tuned_cells_trained": tuned, "c_at_b_tuned_aux": c_tuned},
+              open(f"{R.out}/phase2_plan.json", "w"), indent=1)
     if not (complete["graft_c"] and complete["graft_d"]):
         R.event("SEARCH_INCOMPLETE_PHASE2: C or D DEV-best at a grid edge after its extension", complete=complete)
         raise Halt(7, "SEARCH_INCOMPLETE_PHASE2: the primary verdict cannot be decisive on this base; no seed runs; report to sv0")
     arms = [a for a in FULL_ARMS if a not in SCALE_ARM or complete[a]]
     settle(R, lambda: [(arm, best_lr(R.out, arm)[0], AUX_MAIN, s) for arm in arms for s in range(1, n)] +
-           [(arm, lr, aux, s) for arm, lr, aux in tuned for s in range(1, n)])
+           [(arm, lr, aux, s) for arm, lr, aux in tuned for s in range(1, n)] +
+           [(arm, lr, aux, s) for arm, lr, aux in c_tuned for s in range(n)])
     readout(R)
 
 

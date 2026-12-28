@@ -79,6 +79,9 @@ def build(out, arms, tuned=None, n=5):
             lr, aux, acc = tuned[k]
             for s in range(n):
                 write_run(R.run_dir(out, arm, lr, aux, s), acc, arms[arm][2], s, rng)
+        c_lr = R.best_lr(out, "graft_c")[0]
+        for s in range(n):
+            write_run(R.run_dir(out, "graft_c", c_lr, tuned["B_tuned"][1], s), tuned["C_at_B_tuned_aux"], arms["graft_c"][2], s, rng)
 
 
 def run(name, out, **kw):
@@ -99,9 +102,36 @@ H1 = {"adamw": (0.58, 2e-5, 1.0), "muon": (0.52, 5e-5, 3.0), "graft_c": (0.575, 
       "graft_e": (0.545, 4e-5, 2.0), "graft_s": (0.565, 2e-5, 1.5)}
 H0 = dict(H1, graft_c=(0.522, 4e-5, 2.9), graft_d=(0.578, 5e-5, 1.1), graft_e=(0.52, 4e-5, 3.0), graft_s=(0.52, 4e-5, 3.0))
 run("H1 true but B at its tuned aux beats C (tuned gap passes the gate)", f"{ROOT}/h1_tuned_fail", arms=H1,
-    tuned={"A_tuned": (2e-5, 3e-5, 0.615), "B_tuned": (5e-5, 3e-5, 0.585)})
+    tuned={"A_tuned": (2e-5, 3e-5, 0.615), "B_tuned": (5e-5, 3e-5, 0.585), "C_at_B_tuned_aux": 0.58})
+run("H1 true and C at B_tuned's aux beats B_tuned", f"{ROOT}/h1_tuned_ok", arms=H1,
+    tuned={"A_tuned": (2e-5, 3e-5, 0.615), "B_tuned": (5e-5, 3e-5, 0.555), "C_at_B_tuned_aux": 0.605})
 run("H1 true, S optimum beyond the grid (S void only)", f"{ROOT}/h1_s_edge", arms=dict(H1, graft_s=(0.565, 3.2e-4, 1.5)))
 run("H1 true, E optimum beyond the grid (allocation unavailable)", f"{ROOT}/h1_e_edge", arms=dict(H1, graft_e=(0.545, 3.2e-4, 2.0)))
 build(f"{ROOT}/c_edge", arms=dict(H1, graft_c=(0.575, 3.2e-4, 1.2)))
 print("== C optimum beyond the grid: phase 2 early stop fires:", R.best_lr(f"{ROOT}/c_edge", "graft_c")[2],
       "grid", R.grid(f"{ROOT}/c_edge", "graft_c"))
+
+
+def build_negative(out, gap_eq, gap_tuned, forget_tuned):
+    shutil.rmtree(out, ignore_errors=True)
+    rng = np.random.default_rng(3)
+    write_cs(f"{out}/base/cs", BASE_CS, rng)
+    cells = {"A_eq": ["adamw", 2e-5, 1e-5], "B_eq": ["muon", 5e-5, 1e-5], "A_tuned": ["adamw", 2e-5, 1e-5], "B_tuned": ["muon", 5e-5, 1e-4]}
+    acc = {"A_eq": 0.58, "B_eq": 0.58 - gap_eq, "A_tuned": 0.58, "B_tuned": 0.58 - gap_tuned}
+    fg = {"A_eq": 1.0, "B_eq": 3.0, "A_tuned": 1.0, "B_tuned": 1.0 + forget_tuned}
+    for k, (arm, lr, aux) in cells.items():
+        for s in range(3):
+            d = R.run_dir(out, arm, lr, aux, s)
+            if not os.path.exists(d):
+                write_run(d, acc[k], fg[k], s, rng)
+    json.dump({"pass": False, "cause": "TUNED_AUX_ONLY_FAIL", "seeds": [0, 1, 2], "cells": cells}, open(f"{out}/gate.json", "w"))
+    r = subprocess.run([sys.executable, "-I", f"{SCR}/readout.py", out, "negative", "--seeds", "0,1,2"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-2000:]
+    res = json.load(open(f"{out}/gate_negative_report.json"))
+    print(f"== negative branch, gap_eq {gap_eq}, gap_tuned {gap_tuned}, forgetting gap at tuned {forget_tuned}:")
+    print(json.dumps({k: res[k] for k in ("gap_equal_aux", "gap_tuned_aux", "gap_reduction_equal_minus_tuned", "forget_gap_tuned_aux",
+                                          "forgetting_led_followup_allowed")}), flush=True)
+
+
+build_negative(f"{ROOT}/neg_forget", 0.06, 0.0, 12.0)
+build_negative(f"{ROOT}/neg_plain", 0.06, 0.0, 0.0)

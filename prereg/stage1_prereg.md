@@ -171,6 +171,16 @@ nothing is tuned on a base to make a gap appear.
    Stage 1b uses the smallest n in {3, 5} (at least n_g) with half-width <= 0.35, else 5 seeds labelled underpowered.
    Cycle 3 replaces the projection by readout.py `seed_plan` (section 6): t(0.975, df_n) instead of 1.96, and only the seed term
    scaled by n_g / n; phase 2 recomputes it from gate.json.
+9. If the gate does not pass (cycle 4, fixed before any GPU number; agy critique `tasks/critiques/c4_agy.md`). For a final
+   cause TUNED_AUX_ONLY_FAIL, REVERSED, NO_GAP or UNDERPOWERED_*, `readout.py negative` writes `gate_negative_report.json`:
+   the equal-aux gap and the tuned-aux gap (TEST strict points, the t intervals of section 6), their paired difference
+   (equal-aux gap - tuned-aux gap, same seeds), the forgetting gap F_B - F_A at both readings, and the aux lrs chosen. Reported
+   claims, by cause: TUNED_AUX_ONLY_FAIL = a downstream replication of Bagai et al. on a second family (the AdamW->Muon
+   fine-tuning deficit at equal aux lr and what remains after per-arm aux tuning, with the reduction's interval); NO_GAP or
+   REVERSED = no deficit on this base under either reading; UNDERPOWERED_* = no claim beyond the intervals. A forgetting-led
+   follow-up (the graft arms judged on forgetting instead of GSM8K) may be proposed to sv0 only if the tuned-aux forgetting gap
+   is >= 2.0 points with CI low > 0 (`forgetting_led_followup_allowed`); otherwise the next base of section 3 needs its own
+   READY. Nothing is re-tuned on this base to make a gap appear.
 
 Limitation: lr and aux lr are tuned coordinate-wise with one alternation, not jointly.
 
@@ -206,8 +216,9 @@ phase-1 run stays valid).
   - magnitude_supported: f_C >= 0.7, lo(f_C) > 0.4, r_D >= 0.5, lo(r_D) > 0.2
   - magnitude_refuted_geometry: f_C <= 0.3, hi(f_C) < 0.6, r_D <= 0.3, hi(r_D) < 0.6
   - otherwise inconclusive (shares reported).
-- Tuned-aux check (Bagai et al.): when the gate's tuned cells differ from its equal-aux cells, magnitude_supported also needs
-  f_C_tuned = (C - B_tuned)/(A_tuned - B_tuned) >= 0.5 with lo > 0 (C, not aux-tuned, beats B at its own tuned aux lr);
+- Tuned-aux check (Bagai et al.): when the gate's tuned cells differ from its equal-aux cells, C is also trained at its DEV-best
+  matrix lr and B_tuned's aux lr (cell C_at_B_tuned_aux, seeds 0..n-1; cycle 4, so C and B are compared at the same aux lr),
+  and magnitude_supported also needs f_C_tuned = (C_at_B_tuned_aux - B_tuned)/(A_tuned - B_tuned) >= 0.5 with lo > 0;
   otherwise the verdict is magnitude_supported_equal_aux_only. For a refuted verdict f_C_tuned is reported only.
 - Norm-allocation sub-verdict (with either supported form, E usable): per_matrix_norms if a_CE >= 0.3 and lo(a_CE) > 0;
   aggregate_magnitude if f_E >= 0.7, lo(f_E) > 0.4 and hi(a_CE) < 0.3; else mixed. f_S reported (descriptive), no verdict.
@@ -235,9 +246,10 @@ Measured nothing yet. Estimate for olmo2-1b on RTX PRO 6000 Blackwell: ~0.75 car
   card-h cumulative in `bash/run_stage1.sh` (sv0 G6: first round <= 30-40); Stage A's projection gate stops before phase 1 if
   measured job time x 26 + spent would pass the cap, and the ledger cap stops any extension that would.
 - Round 2 (separate READY after the gate): phase 2, 16-24 sweep runs (4-5 levels per graft arm, up to 4 extensions) +
-  4(n-1) graft seed runs + 2(n - n_gate) A/B equal-aux seed runs + up to 2(n - n_gate) tuned-cell runs: 24-32 runs (about
-  23-30 card-h at 0.95 card-h per run) at n = n_gate = 3, 40-48 runs (about 38-46 card-h) at n = 5 after a 3-seed gate; the
-  cap is raised only with that READY, and an early stop (C or D at a grid edge) ends it after the sweeps.
+  4(n-1) graft seed runs + 2(n - n_gate) A/B equal-aux seed runs + up to 2(n - n_gate) tuned-cell runs + n runs of
+  C_at_B_tuned_aux when the tuned cells differ: 24-35 runs (about 23-33 card-h at 0.95 card-h per run) at n = n_gate = 3,
+  40-53 runs (about 38-50 card-h) at n = 5 after a 3-seed gate; the cap is raised only with that READY, and an early stop (C or
+  D at a grid edge) ends it after the sweeps.
 - Launcher (sv0 C1-C3): refuses to start between 04:20 and 07:05 New York; runs the runner under `setsid timeout` ending at
   the next 04:42 New York (or 34 h if sooner) with KILL 60 s later, printing the wall in a START line; checks that the runner
   leads its own process group before installing its signal trap (else kills it, exit 13); on any end it gives the group TERM,
@@ -292,4 +304,13 @@ AdamW recipe); outputs move off the repo to /home; maintenance-window and GPU_RE
   in a {pretrain optimizer} x {fine-tune optimizer} design, which also gives the reverse direction (Muon-pretrained ->
   AdamW fine-tuning); a task with nonzero base ability is chosen for those small models.
 - If H0 holds: the geometry mismatch measured with magnitude excluded, and the momentum-rule part separated from
-  orthogonalization.
+  orthogonalization (a momentum-matched control: Muon direction on Adam's b1 0.9 EMA, AdamW direction on Nesterov 0.95).
+- Practical rule (cycle 4, agy c4 item 1; Stage 1 S stays descriptive because its window lies inside warmup): arm S2 calibrates
+  the static per-matrix multipliers m_l after warmup (steps 201-300, then frees the AdamW moments), with a stateless control
+  W2 that scales Muon's per-matrix step in proportion to ||W_l||_F (the OrScale-type weight-norm rule, arXiv:2605.07815, with
+  no AdamW anchoring); S2 vs W2 separates "AdamW's gradient-adaptive per-matrix norms" from
+  "plain weight-scale mismatch", and S2's optimizer memory equals Muon's. Both enter only with H1 supported on GSM8K.
+- External validity, smallest second axis: smollm3-3b (second family, 2x size, tied embeddings vs olmo2-1b's untied; CPU
+  precheck passed, `results/stage0_smollm3/`) with arms A, B, C, E and S2 after its own gate, and one non-math fine-tuning task
+  on olmo2-1b (code or general instruction data, chosen in that prereg) with arms A, B, C.
+- Robustness: weight decay 0.1 (both bases were pretrained with 0.1; Stage 1 uses 0 in every arm) on the A, B, C cells.

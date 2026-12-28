@@ -57,9 +57,14 @@ Run grid (seed 0 unless said otherwise; every run of every arm is evaluated on G
           magnitude_supported        : f_C >= 0.7, lo(f_C) > 0.4, r_D >= 0.5, lo(r_D) > 0.2
           magnitude_refuted_geometry : f_C <= 0.3, hi(f_C) < 0.6, r_D <= 0.3, hi(r_D) < 0.6    (H0: C ~ B and D ~ A)
           otherwise inconclusive.
-        Tuned-aux check (cycle 3, Bagai et al.): when the gate's tuned cells differ from its equal-aux cells, magnitude_supported
-        also needs f_C_tuned >= 0.5 and lo(f_C_tuned) > 0 (C, at AUX_MAIN, beats B at its own tuned aux lr); otherwise the final
-        verdict is magnitude_supported_equal_aux_only. A refuted verdict reports f_C_tuned only.
+        Tuned-aux check (cycle 3, Bagai et al.; cycle 4: C is also trained at B_tuned's aux lr, cell C_at_B_tuned_aux, at its
+        DEV-best matrix lr): when the gate's tuned cells differ from its equal-aux cells, magnitude_supported also needs
+        f_C_tuned = (C_at_B_tuned_aux - B_tuned)/(A_tuned - B_tuned) >= 0.5 and lo(f_C_tuned) > 0 (C beats B at B's own tuned aux
+        lr, both at that aux); otherwise the final verdict is magnitude_supported_equal_aux_only. A refuted verdict reports
+        f_C_tuned only.
+  negative (cycle 4, prereg 5.9): for a final failed gate, both gap readings and their paired difference, the forgetting gap
+        F_B - F_A at both readings (t intervals as in full), and forgetting_led_followup_allowed = tuned-aux forgetting gap >=
+        MIN_FOLLOWUP_FORGET with CI low > 0.
         Norm-allocation sub-verdict, only when magnitude_supported (either form) and E is usable:
           per_matrix_norms    : a_CE >= 0.3 and lo(a_CE) > 0   (AdamW's per-matrix norms, static ratios and their time course,
                                                               beat one aggregate AdamW-norm scalar per step)
@@ -76,7 +81,7 @@ Every run used by a reading or by an lr choice must carry the frozen train code_
 frozen sha of their eval script (prereg/frozen_manifest.json). A diverged run at a selected cell (any seed) makes the reading
 inconclusive (gate: not passed) with the run named; it is never scored.
 
-python -I readout.py <outputs_dir> gate|full --seeds 0,1,2
+python -I readout.py <outputs_dir> gate|full|negative --seeds 0,1,2
 python -I readout.py <outputs_dir> pareto
 python -I readout.py <outputs_dir> grid <arm>          (matrix lrs the runner must train next, at AUX_MAIN)
 python -I readout.py <outputs_dir> auxgrid <arm>       (aux lrs the runner must train next, at the arm's DEV-best matrix lr)
@@ -102,6 +107,7 @@ FULL_ARMS = ["adamw", "muon", "graft_c", "graft_d", "graft_e", "graft_s"]
 TASKS = ["arc_challenge", "arc_easy", "hellaswag", "openbookqa", "piqa"]
 MIN_GAP = 2.0
 MIN_FORGET_GAP = 1.0
+MIN_FOLLOWUP_FORGET = 2.0
 N_BOOT = 10_000
 TAUS = np.round(np.arange(-3.0, 4.0001, 0.01), 2)
 
@@ -442,9 +448,44 @@ def gate(out, seeds):
                          for k in ["equal_aux", "tuned_aux"]}}, indent=1))
 
 
+def c_tuned_cell(g, c_lr):
+    """C at its DEV-best matrix lr (chosen at AUX_MAIN) and at B_tuned's aux lr: the cell f_C_tuned compares with B_tuned."""
+    return ("graft_c", c_lr, g["cells"]["B_tuned"][2])
+
+
+def negative(out, seeds):
+    """Registered report for a gate that did not pass (prereg section 5.9): both gap readings with t intervals, their paired
+    difference (equal_aux gap - tuned_aux gap), the forgetting gap F_B - F_A at both readings, and whether a forgetting-led
+    follow-up may be proposed (tuned-aux forgetting gap >= MIN_FOLLOWUP_FORGET with CI low > 0)."""
+    g = json.load(open(os.path.join(out, "gate.json")))
+    assert g["cause"] in ("TUNED_AUX_ONLY_FAIL", "REVERSED", "NO_GAP", "UNDERPOWERED_NONPOSITIVE_GAP", "UNDERPOWERED_AFTER_EXTENSION"), \
+        ("negative report is for a final gate reading that was not a pass and not a search failure", g["cause"])
+    assert seeds == g["seeds"], (seeds, g["seeds"])
+    cells = {k: tuple(v) for k, v in g["cells"].items()}
+    bad = diverged_cells(out, cells, seeds)
+    assert not bad, ("diverged selected run; the report names the cause only", bad)
+    G, Gf, G8, CS, info = load(out, cells, seeds)
+    base_cs = cs(os.path.join(out, "base"))
+    F = {k: {t: 100 * (base_cs[t][None, :] - np.stack([CS[k][s][t] for s in range(len(seeds))])) for t in TASKS} for k in cells}
+    rows = {"gap_equal_aux": ("gsm", {"A_eq": 1, "B_eq": -1}), "gap_tuned_aux": ("gsm", {"A_tuned": 1, "B_tuned": -1}),
+            "gap_reduction_equal_minus_tuned": ("gsm", {"A_eq": 1, "B_eq": -1, "A_tuned": -1, "B_tuned": 1}),
+            "forget_gap_equal_aux": ("cs", {"B_eq": 1, "A_eq": -1}), "forget_gap_tuned_aux": ("cs", {"B_tuned": 1, "A_tuned": -1})}
+    rep = {}
+    for name, (ruler, w) in rows.items():
+        t = gsm_terms(G, w) if ruler == "gsm" else cs_terms(F, w)
+        rep[name] = {"point": float(t[0]), "ci95": t_ci(t)}
+    ft = rep["forget_gap_tuned_aux"]
+    res = {"seeds": seeds, "cause": g["cause"], "cells": cells, "aux": {k: v[2] for k, v in cells.items()}, "arms": info, **rep,
+           "forgetting_led_followup_allowed": bool(ft["point"] >= MIN_FOLLOWUP_FORGET and ft["ci95"][0] > 0)}
+    json.dump(res, open(os.path.join(out, "gate_negative_report.json"), "w"), indent=1)
+    print(json.dumps({k: res[k] for k in ["cause", "gap_equal_aux", "gap_tuned_aux", "gap_reduction_equal_minus_tuned",
+                                          "forget_gap_equal_aux", "forget_gap_tuned_aux", "forgetting_led_followup_allowed"]},
+                     indent=1))
+
+
 PRIMARY = ("adamw", "muon", "graft_c", "graft_d")
 GROUP = {"adamw": "primary", "muon": "primary", "graft_c": "primary", "graft_d": "primary", "graft_e": "allocation",
-         "graft_s": "descriptive", "A_tuned": "tuned", "B_tuned": "tuned"}
+         "graft_s": "descriptive", "A_tuned": "tuned", "B_tuned": "tuned", "C_at_B_tuned_aux": "tuned"}
 READINGS = {  # name: (ruler, numerator weights, denominator weights or None for a plain difference)
     "f_C": ("gsm", {"graft_c": 1, "muon": -1}, {"adamw": 1, "muon": -1}),
     "r_D": ("gsm", {"adamw": 1, "graft_d": -1}, {"adamw": 1, "muon": -1}),
@@ -452,7 +493,7 @@ READINGS = {  # name: (ruler, numerator weights, denominator weights or None for
     "a_CE": ("gsm", {"graft_c": 1, "graft_e": -1}, {"adamw": 1, "muon": -1}),
     "f_S": ("gsm", {"graft_s": 1, "muon": -1}, {"adamw": 1, "muon": -1}),
     "gap": ("gsm", {"adamw": 1, "muon": -1}, None),
-    "f_C_tuned": ("gsm", {"graft_c": 1, "B_tuned": -1}, {"A_tuned": 1, "B_tuned": -1}),
+    "f_C_tuned": ("gsm", {"C_at_B_tuned_aux": 1, "B_tuned": -1}, {"A_tuned": 1, "B_tuned": -1}),
     "gap_tuned": ("gsm", {"A_tuned": 1, "B_tuned": -1}, None),
     "f_C_forget": ("cs", {"muon": 1, "graft_c": -1}, {"muon": 1, "adamw": -1}),
     "r_D_forget": ("cs", {"graft_d": 1, "adamw": -1}, {"muon": 1, "adamw": -1}),
@@ -469,6 +510,7 @@ def full(out, seeds):
     tuned_distinct = [tuple(g["cells"]["A_tuned"]), tuple(g["cells"]["B_tuned"])] != [tuple(g["cells"]["A_eq"]), tuple(g["cells"]["B_eq"])]
     if tuned_distinct:
         cells["A_tuned"], cells["B_tuned"] = tuple(g["cells"]["A_tuned"]), tuple(g["cells"]["B_tuned"])
+        cells["C_at_B_tuned_aux"] = c_tuned_cell(g, picks["graft_c"][0])
     void = {grp: [] for grp in ("primary", "allocation", "descriptive", "tuned")}
     for arm in FULL_ARMS:
         if picks[arm][2]:
@@ -597,7 +639,7 @@ def main():
         pareto(out)
         return
     assert sys.argv[3] == "--seeds", sys.argv
-    {"gate": gate, "full": full}[mode](out, [int(s) for s in sys.argv[4].split(",")])
+    {"gate": gate, "full": full, "negative": negative}[mode](out, [int(s) for s in sys.argv[4].split(",")])
 
 
 if __name__ == "__main__":
