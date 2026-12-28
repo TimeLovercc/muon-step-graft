@@ -1,0 +1,155 @@
+{
+ "made": "2026-12-27 20:42 EST, mmc CPU (CUDA_VISIBLE_DEVICES=''), venv /home/zzg5107/muon_step_graft_work/venv, branch TimeLovercc/smollm3-base",
+ "graft_e_6afb4ed_vs_branch": {
+  "setup": "shrunken SmolLM3 (4 layers, hidden 64, real vocab/tying), 6 steps on real train.jsonl batches, lr 3e-3, aux 1e-3; old = phase2-rev 6afb4ed optim_graft.py (all u_muon cached), new = this branch (u_muon parked in the grad buffer); then precheck step-4 fixed gradients on 48x48, 96x32, 24x80, 4 steps",
+  "real_model_steps": [
+   {
+    "step": 1,
+    "loss_old": 11.7795991897583,
+    "loss_new": 11.7795991897583,
+    "max_rel_param_err": 0.0,
+    "params_bitwise_equal": true,
+    "scale_old": 5.656434253638264,
+    "scale_new": 5.656434253638264,
+    "relerr_old": 1.3928823340300685e-08,
+    "relerr_new": 1.3928823340300685e-08,
+    "per_matrix_equal": true,
+    "update_sq_equal": true
+   },
+   {
+    "step": 2,
+    "loss_old": 11.694047927856445,
+    "loss_new": 11.694047927856445,
+    "max_rel_param_err": 0.0,
+    "params_bitwise_equal": true,
+    "scale_old": 4.137176442510393,
+    "scale_new": 4.137176442510393,
+    "relerr_old": 7.62683019152753e-08,
+    "relerr_new": 7.62683019152753e-08,
+    "per_matrix_equal": true,
+    "update_sq_equal": true
+   },
+   {
+    "step": 3,
+    "loss_old": 11.621285438537598,
+    "loss_new": 11.621285438537598,
+    "max_rel_param_err": 0.0,
+    "params_bitwise_equal": true,
+    "scale_old": 3.4589879715875496,
+    "scale_new": 3.4589879715875496,
+    "relerr_old": 3.1390022506227175e-08,
+    "relerr_new": 3.1390022506227175e-08,
+    "per_matrix_equal": true,
+    "update_sq_equal": true
+   },
+   {
+    "step": 4,
+    "loss_old": 11.513326644897461,
+    "loss_new": 11.513326644897461,
+    "max_rel_param_err": 0.0,
+    "params_bitwise_equal": true,
+    "scale_old": 3.067136857296141,
+    "scale_new": 3.067136857296141,
+    "relerr_old": 1.4107356490551782e-08,
+    "relerr_new": 1.4107356490551782e-08,
+    "per_matrix_equal": true,
+    "update_sq_equal": true
+   },
+   {
+    "step": 5,
+    "loss_old": 11.447797775268555,
+    "loss_new": 11.447797775268555,
+    "max_rel_param_err": 0.0,
+    "params_bitwise_equal": true,
+    "scale_old": 2.7591034776385417,
+    "scale_new": 2.7591034776385417,
+    "relerr_old": 3.412813804369157e-08,
+    "relerr_new": 3.412813804369157e-08,
+    "per_matrix_equal": true,
+    "update_sq_equal": true
+   },
+   {
+    "step": 6,
+    "loss_old": 11.382710456848145,
+    "loss_new": 11.382710456848145,
+    "max_rel_param_err": 0.0,
+    "params_bitwise_equal": true,
+    "scale_old": 2.5168692981156724,
+    "scale_new": 2.5168692981156724,
+    "relerr_old": 6.30668613787289e-09,
+    "relerr_new": 6.30668613787289e-09,
+    "per_matrix_equal": true,
+    "update_sq_equal": true
+   }
+  ],
+  "fixed_grad": {
+   "fixed_grad_max_rel_err_per_step": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  }
+ },
+ "act_ckpt_on_vs_off": {
+  "setup": "shrunken SmolLM3 (4 layers incl. one no-RoPE layer), train.py micro-batch loop (32 sorted examples, micro 4, token-mean loss) under CPU bf16 autocast, non-reentrant checkpointing of every decoder layer, 3 graft_e steps; grads compared before step()",
+  "steps": [
+   {
+    "step": 1,
+    "loss_no_ckpt": 11.779118641865612,
+    "loss_ckpt": 11.779118641865612,
+    "loss_abs_diff": 0.0,
+    "grad_max_rel_err": 0.0,
+    "grads_bitwise_equal": true
+   },
+   {
+    "step": 2,
+    "loss_no_ckpt": 11.658700785907484,
+    "loss_ckpt": 11.658700785907484,
+    "loss_abs_diff": 0.0,
+    "grad_max_rel_err": 0.0,
+    "grads_bitwise_equal": true
+   },
+   {
+    "step": 3,
+    "loss_no_ckpt": 11.549239152940713,
+    "loss_ckpt": 11.549239152940713,
+    "loss_abs_diff": 0.0,
+    "grad_max_rel_err": 0.0,
+    "grads_bitwise_equal": true
+   }
+  ],
+  "params": {
+   "params_after_3_steps_max_rel_err": 0.0,
+   "params_bitwise_equal": true
+  }
+ },
+ "saved_for_backward_full_width": {
+  "setup": "SmolLM3-3B config at full width (h 2048, I 11008, vocab 128256), 4 and 8 layers, micro-batch 4 x 765 with padding, train.py forward and loss under CPU bf16 autocast; unique storages saved by autograd, parameters excluded; (2048,512) bf16 = transposed k/v weight copies are counted under activations here",
+  "runs": [
+   {
+    "layers": 4,
+    "L": 765,
+    "ckpt": false,
+    "saved_MiB": {
+     "activations": 1936.1,
+     "bf16_weight_copy": 580.0,
+     "logits_side": 1996.2
+    },
+    "logits_live_MiB": 748.6
+   },
+   {
+    "layers": 8,
+    "L": 765,
+    "ckpt": false,
+    "saved_MiB": {
+     "activations": 3811.5,
+     "bf16_weight_copy": 1160.0,
+     "logits_side": 1996.2
+    },
+    "logits_live_MiB": 748.6
+   }
+  ],
+  "per_layer_MiB": 468.9
+ }
+}

@@ -1,0 +1,120 @@
+{
+ "platform": "linux",
+ "python": "3.12.12",
+ "psutil": "7.2.2",
+ "started": "2026-12-27T20:39:32-0500",
+ "scenarios": {
+  "per_job_cap": {
+   "token_procs_started": true,
+   "exit_5": true,
+   "rc": 5,
+   "wall_s": 54.05076336860657,
+   "card_s": 71.23632764816284,
+   "card_s_counts_both_jobs": true,
+   "ledger_running_empty": true,
+   "last_event": "job over its own cap (shim); every job tree is killed",
+   "no_survivors": true,
+   "survivor_pids": [],
+   "pass": true,
+   "scenario_wall_s": 54.26694464683533
+  },
+  "cumulative_cap": {
+   "exit_4": true,
+   "rc": 4,
+   "card_s": 43.79496741294861,
+   "card_s_ge_30": true,
+   "ledger_running_empty": true,
+   "last_event": "CAP_STOP: cumulative card-hour cap reached; every job tree is killed (gate unread if in phase 1)",
+   "no_survivors": true,
+   "survivor_pids": [],
+   "pass": true,
+   "scenario_wall_s": 25.130114316940308
+  },
+  "sigterm": {
+   "escaped_child_leads_own_session": true,
+   "exit_10": true,
+   "rc": 10,
+   "wall_s": 8.970079898834229,
+   "card_s": 11.688309907913208,
+   "card_s_counts_both_jobs": true,
+   "ledger_running_empty": true,
+   "last_event": "signal 15",
+   "no_survivors": true,
+   "survivor_pids": [],
+   "pass": true,
+   "scenario_wall_s": 9.17667841911316
+  },
+  "nvidia_smi_raises": {
+   "exit_10": true,
+   "rc": 10,
+   "traceback_recorded": true,
+   "ledger_running_empty": true,
+   "last_event": "runner exception; every job tree is killed",
+   "no_survivors": true,
+   "survivor_pids": [],
+   "pass": true,
+   "scenario_wall_s": 14.824520111083984
+  },
+  "runner_sigkill": {
+   "orphans_gone_within_s": 31.463675022125244,
+   "shims_killed_own_trees": true,
+   "exit_records_runner_gone": true,
+   "restart_exit_0": true,
+   "orphans_recovered_2": true,
+   "orphan_charge_s": 39.94065284729004,
+   "expected_charge_s": 39.94065284729004,
+   "orphan_time_charged": true,
+   "term_ignoring_needed_sigkill": true,
+   "ledger_running_empty": true,
+   "no_survivors": true,
+   "survivor_pids": [],
+   "pass": true,
+   "scenario_wall_s": 40.837820291519165
+  },
+  "stop_and_resume": {
+   "first_exit_9": true,
+   "rc1": 9,
+   "first_state": {
+    "seg1": 1,
+    "seg2": 0,
+    "m1": true,
+    "m2": false
+   },
+   "stopped_at_segment_boundary": true,
+   "leaver_leftover_killed_by_shim": true,
+   "resume_exit_0": true,
+   "rc2": 0,
+   "resume_ran_only_missing_segment": true,
+   "done_job_not_relaunched": true,
+   "ledger_grew_across_runs": true,
+   "card_s": 40.39827489852905,
+   "no_survivors": true,
+   "survivor_pids": [],
+   "pass": true,
+   "scenario_wall_s": 38.50512886047363
+  },
+  "card_memory": {
+   "exit_8": true,
+   "rc": 8,
+   "max_card_mib_1": 88500,
+   "ledger_running_empty": true,
+   "no_survivors": true,
+   "survivor_pids": [],
+   "pass": true,
+   "scenario_wall_s": 14.367734909057617
+  },
+  "lock_and_ledger": {
+   "second_runner_refused": true,
+   "nothing_extra_launched": true,
+   "first_exit_10": true,
+   "missing_ledger_refused": true,
+   "nothing_launched_without_ledger": true,
+   "no_survivors": true,
+   "survivor_pids": [],
+   "pass": true,
+   "scenario_wall_s": 9.489835500717163
+  }
+ },
+ "all_pass": true,
+ "finished": "2026-12-27T20:42:59-0500"
+}

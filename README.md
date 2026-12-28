@@ -38,8 +38,12 @@ bash bash/run_stage1.sh --precheck            # CPU: env, downloads, subset sha,
 bash bash/run_stage1.sh --freeze              # write prereg/frozen_manifest.json, then commit it with the prereg
 GPUS=2 bash bash/run_stage1.sh --smoke        # after sv0 check + sv1 GO only; never GPU 0
 GPUS=2,3 bash bash/run_stage1.sh --stageA     # then --phase1 (gate), and after a passed gate and a new GO --phase2
-touch /home/zzg5107/muon_step_graft_work/olmo2-1b/outputs/STOP   # yield at the next segment boundary
+touch /home/zzg5107/muon_step_graft_work/smollm3-3b/outputs/STOP   # yield at the next segment boundary
 ```
+
+This branch (`TimeLovercc/smollm3-base`, worktree `mmc:/home/zzg5107/orca/workspaces/muon_step_graft/smollm3-base`) is the
+fallback-base experiment: the launcher runs smollm3-3b in `/home/zzg5107/muon_step_graft_work/smollm3-3b`, with activation
+checkpointing and the in-place graft_e buffer (prereg section 11); it is frozen separately from the olmo2-1b tree.
 
 Caveats: any edit to `scripts/*.py` after freezing makes every GPU stage refuse to start until the prereg is re-frozen with
 sv0; the runner prints no scores (read `gate.json` / `readout_seeds<n>.json` only after a phase ends); the round-1 ledger cap is

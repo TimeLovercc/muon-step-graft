@@ -1,6 +1,8 @@
 """Full-parameter fine-tuning of a frozen AdamW-pretrained base (bases.py) on Can Muon's MetaMathQA 100k subset, one arm / lr / seed per call.
 
-fp32 master weights, bf16 autocast, no gradient checkpointing, global batch 32 (8 micro-batches of 4), 1 epoch = 3125 steps,
+fp32 master weights, bf16 autocast, activation checkpointing of every decoder layer only for the bases in ACT_CKPT_BASES
+(smollm3-3b: without it the heaviest arms pass the 88,000 MiB card guard, prereg section 11; recomputation under the same
+autocast state leaves loss and gradients unchanged), global batch 32 (8 micro-batches of 4), 1 epoch = 3125 steps,
 warmup 3% then cosine to 0 (Can Muon App. E.2). Aux params (embedding / LM head, norms, biases): AdamW at the frozen --aux_lr,
 betas (0.9, 0.999), eps 1e-8, wd 0, identical in all arms of a comparison. Within each optimizer step the 32 examples are sorted by length before splitting into
 micro-batches (same examples per step, less padding); the loss is the token mean over the whole global batch.
@@ -34,6 +36,7 @@ MOMENTUM = 0.95
 WARMUP_RATIO = 0.03
 LOG_EVERY = 50
 PER_MATRIX_EVERY = 250
+ACT_CKPT_BASES = ("smollm3-3b",)
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--base", required=True, choices=list(BASES))
@@ -55,6 +58,9 @@ tok = AutoTokenizer.from_pretrained(MODEL, revision=MODEL_REV)
 model = AutoModelForCausalLM.from_pretrained(MODEL, revision=MODEL_REV, dtype=torch.float32, attn_implementation="sdpa").cuda()
 model.config.use_cache = False
 model.train()
+if args.base in ACT_CKPT_BASES:
+    model.activation_checkpointing_enable({"use_reentrant": False})
+assert model.is_activation_checkpointing == (args.base in ACT_CKPT_BASES), (args.base, model.is_activation_checkpointing)
 for name, t in list(model.named_parameters()) + list(model.named_buffers()):
     assert t.device.type == "cuda", (name, t.device)
     assert torch.isfinite(t).all(), name
@@ -76,9 +82,10 @@ for r in rows:
 
 g = torch.Generator().manual_seed(args.seed)
 order = torch.randperm(len(examples), generator=g).tolist()
-if args.smoke:  # first smoke step = the 32 longest examples, so the peak memory is measured
-    longest = sorted(range(len(examples)), key=lambda i: -len(examples[i][0]))[:GLOBAL_BATCH]
-    order = longest + [i for i in order if i not in set(longest)]
+if args.smoke:  # second smoke step = the 32 longest examples, so the peak memory is measured with every optimizer state
+    longest = sorted(range(len(examples)), key=lambda i: -len(examples[i][0]))[:GLOBAL_BATCH]  # (step 1 creates them)
+    rest = [i for i in order if i not in set(longest)]
+    order = rest[:GLOBAL_BATCH] + longest + rest[GLOBAL_BATCH:]
 steps_per_epoch = len(order) // GLOBAL_BATCH
 total_steps = steps_per_epoch if args.max_steps is None else args.max_steps
 schedule_steps = steps_per_epoch  # the smoke uses the real schedule's first steps
@@ -156,7 +163,8 @@ for step in range(1, total_steps + 1):
 summary = {"base": args.base, "model": MODEL, "model_rev": MODEL_REV, "code_sha": CODE_SHA, "data_sha": DATA_SHA, "arm": args.arm, "lr": args.lr,
            "aux_lr": args.aux_lr, "seed": args.seed, "steps": total_steps, "loss_tokens": loss_tokens_total,
            "seq_tokens": seq_tokens_total, "wall_s": time.time() - t0, "max_mem_reserved_mib": torch.cuda.max_memory_reserved() / 2**20,
-           "n_matrix_params": len(matrix), "n_aux_params": len(aux), "aux_names_sample": names_a[:6]}
+           "n_matrix_params": len(matrix), "n_aux_params": len(aux), "aux_names_sample": names_a[:6],
+           "act_ckpt": model.is_activation_checkpointing}
 
 if args.smoke:
     moved = {}

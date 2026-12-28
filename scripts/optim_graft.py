@@ -20,7 +20,8 @@ Per matrix W (m x n) and step t, with gradient G:
                    dW = -lr * m_l * u_muon for the rest of training (static per-matrix multipliers, no AdamW second moment).
 A zero or non-finite candidate norm is a hard failure (the direction is undefined), never a silent skip.
 No weight decay on matrices (Can Muon App. E: Adam wd 0, Muon wd 0). Both moment sets of C, D, E (and S while calibrating) are accumulated
-on the same batch; only the grafted update is applied.
+on the same batch; only the grafted update is applied. Arm E overwrites each matrix's grad with s_t * u_muon during step()
+(memory; the caller zeroes grads after every step).
 Reference per-matrix step (registered): ||lr_t * u_adam,l||_F, the bias-corrected AdamW update of matrix l at step t computed from
 the arm's own gradient stream with the shared schedule lr_t; the relative step is that norm divided by ||W_l||_F before the update.
 """
@@ -120,19 +121,21 @@ class GraftOptimizer(torch.optim.Optimizer):
         params = [p for p in mgroup["params"] if p.grad is not None]
         for p in params:
             assert p.ndim == 2, (p.shape,)
-        if self.arm == "graft_e":
-            dirs, sa, sm = [], 0.0, 0.0
+        if self.arm == "graft_e":  # u_muon of each matrix is parked in its own fp32 grad buffer (dead once both moment sets are
+            norms, sa, sm = [], 0.0, 0.0  # updated), so no second copy of all matrices is held; bit-identical to caching it
             for p in params:
+                assert p.grad.dtype == torch.float32, (p.shape, p.grad.dtype)
                 g = p.grad.float()
                 ua = self._adam_dir(p, g, mgroup)
                 um = self._muon_dir(p, g, mgroup)
                 na, nm = self._norms(ua, um)
                 sa, sm = sa + na * na, sm + nm * nm
-                dirs.append((um, na, nm))
+                p.grad.copy_(um)
+                norms.append((na, nm))
             s = math.sqrt(sa / sm)
             applied_sq = 0.0
-            for p, (um, na, nm) in zip(params, dirs):
-                u = um * s
+            for p, (na, nm) in zip(params, norms):
+                u = p.grad.mul_(s)
                 applied_sq += float(u.pow(2).sum())
                 self._apply(p, u, lr, stats, (na, nm))
             stats["graft_norm_relerr_max"] = abs(math.sqrt(applied_sq) - math.sqrt(sa)) / math.sqrt(sa)

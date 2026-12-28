@@ -18,7 +18,7 @@
 # re-polling (group left, our compute apps on the assigned cards), quoted again in the END line; exit 12 if anything is left. touch $WORK/outputs/STOP yields at the next segment boundary.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BASE=olmo2-1b
+BASE=smollm3-3b
 WORK=/home/zzg5107/muon_step_graft_work/$BASE
 OUT="$WORK/outputs"
 DATA="$WORK/data"

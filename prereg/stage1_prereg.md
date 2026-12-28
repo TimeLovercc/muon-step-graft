@@ -269,7 +269,7 @@ Measured nothing yet. Estimate for olmo2-1b on RTX PRO 6000 Blackwell: ~0.75 car
 
 ## 8. What the smoke and Stage A must show (real entry points)
 
-Smoke (one card): all six arms through the real `train.py` (first step = the 32 longest examples), every trained tensor moved,
+Smoke (one card): all six arms through the real `train.py` (step 2 = the 32 longest examples, section 11), every trained tensor moved,
 graft norm relerr < 1e-3 and cos > 0.999 (C, D, E), S froze its multipliers and freed its AdamW moments (110 steps),
 max_memory_reserved < 88,000 MiB; base GSM ruler on 8 clusters (64 items) and commonsense on 20 docs per task through the real
 eval scripts; one AdamW job over its whole horizon on its own run dir (20 steps, bf16 save, GSM ruler on 2 clusters,
@@ -315,3 +315,55 @@ AdamW recipe); outputs move off the repo to /home; maintenance-window and GPU_RE
   precheck passed, `results/stage0_smollm3/`) with arms A, B, C, E and S2 after its own gate, and one non-math fine-tuning task
   on olmo2-1b (code or general instruction data, chosen in that prereg) with arms A, B, C.
 - Robustness: weight decay 0.1 (both bases were pretrained with 0.1; Stage 1 uses 0 in every arm) on the A, B, C cells.
+
+## 11. Fallback base smollm3-3b (branch TimeLovercc/smollm3-base)
+
+Written 2026-12-27 20:40-21:00 EST by a bounded worker of `ar-02f22669`, CPU only, from phase2-rev 6afb4ed. Not frozen: this
+branch still carries the olmo2-1b `prereg/frozen_manifest.json`, so every GPU stage here refuses to start (scripts, launcher and
+base differ). The manifest is rewritten by `bash/run_stage1.sh --freeze` and committed only after sv0 has reviewed this section
+and the diff `6afb4ed..TimeLovercc/smollm3-base`; the olmo2-1b tree (`personal`) is not touched by this branch.
+
+What differs from the olmo2-1b code, and why (update math, dtypes and every hyperparameter unchanged):
+1. Launcher: `BASE=smollm3-3b`, so `WORK=/home/zzg5107/muon_step_graft_work/smollm3-3b` (own data, outputs, ledger, lock and
+   marker); queue_runner's check that the manifest's base equals `--base` keeps the two experiments apart. CAP stays 40 card-h.
+2. Memory (3.08B parameters, 252 block matrices = 2.81B, tied embedding 0.26B). Heaviest arms C, D, E (S until step 100), one
+   card (97,887 MiB), guard 88,000 MiB on memory.used, micro-batch 4 x 765 tokens (the longest example of the frozen data with
+   this tokenizer; the 1024 cap is never reached):
+
+   | component (MiB)                                        | 6afb4ed code | this branch |
+   |--------------------------------------------------------|-------------:|------------:|
+   | fp32 weights / fp32 grads                              | 11,731 / 11,731 | same |
+   | AdamW m + v (all parameters)                           | 23,461 | same |
+   | Muon momentum (252 matrices)                           | 10,728 | same |
+   | static total                                           | 57,650 | 57,650 |
+   | graft_e: all 252 fp32 u_muon cached during step()      | 10,728 | 0 (parked in each grad buffer; one matrix of transients) |
+   | bf16 weight copies made by autocast                    | 5,865 saved to backward | 5,865 until autocast exit, then 501 (LM head) |
+   | activations saved for backward (36 layers)             | 16,797 | 861 layer inputs + 465 one recomputed layer |
+   | logits and cross-entropy (bf16 logits, fp32 log-softmax, backward) | 5,234 | 5,234 |
+   | live peak during forward/backward                      | 85,546 | 65,185 (end of forward) |
+   | live peak in graft_e's step (embedding AdamW temporaries 4,008 come first) | 68,778 | 61,658 |
+   | + CUDA context (~600, in memory.used only) and allocator fragmentation | crosses 88,000 | ~69,000 expected |
+
+   Activation and logit sizes were measured on CPU from the tensors autograd saves (4 and 8 full-width layers, train.py's
+   forward and loss, 468.9 MiB per layer at 4 x 765, matching the analytic 36h + 8I bytes per token per layer); the rest is
+   arithmetic. Hence two exact changes: (a) `optim_graft.py` graft_e writes each matrix's u_muon into its own fp32 grad buffer
+   (dead once both moment sets are updated) and scales it there, instead of holding 252 extra tensors (which the caching allocator
+   could not serve from the freed activation blocks); (b) `train.py` enables non-reentrant activation checkpointing of every
+   decoder layer for the bases in `ACT_CKPT_BASES = ("smollm3-3b",)` only; recomputation runs under the recorded autocast state.
+   Cost: one extra forward per micro-batch (roughly +30% step time), measured in the smoke.
+3. Smoke: the 32 longest examples are step 2 instead of step 1, because step 1 creates every optimizer state; at step 1 the
+   heaviest arms run without 34,190 MiB of AdamW and Muon state, so a step-1 peak would understate the true one. Non-smoke runs
+   are unchanged.
+
+CPU evidence (`results/stage0_smollm3/`, 2026-12-27): precheck.py rerun on this code gives a report identical in every
+step to the 6afb4ed-code one (step 4 max relative error vs the independent re-implementation 2.74e-8, graft_e 9.77e-9);
+guard_selftest.py passed in the smollm3-3b work dir; graft_e of 6afb4ed vs this branch on a
+shrunken SmolLM3 (6 real steps) and on precheck's fixed square/tall/wide matrices (4 steps): parameters, global scale and
+per-matrix norms bit-identical (max relative error 0.0); activation checkpointing on vs off on a 4-layer shrunken SmolLM3 with
+train.py's micro-batch loop under bf16 autocast, 3 graft_e steps: loss, every gradient and the parameters bit-identical.
+
+Before a GO for this base the GPU smoke must show: max_memory_reserved and the runner's max memory.used for every arm at the
+step-2 longest batch below 88,000 MiB (expected ~65-70k); seconds per step with checkpointing, so that 3125 steps plus both
+evaluations fit the per-job cap `TRAIN_CAP_H = 3.0` in queue_runner.py (if not, that cap is raised on this branch before the
+freeze of Stage A) and so that the round's card-h (phase 1 = 26 runs; the Stage A projection gate stops at CAP 40) is known
+before the READY; over 50 card-h goes to the user first.
