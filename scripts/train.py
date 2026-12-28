@@ -129,7 +129,7 @@ for step in range(1, total_steps + 1):
         seq_tokens_total += int(att.sum())
     loss_tokens_total += n_loss
     grad_norm = float(torch.nn.utils.get_total_norm([p.grad for p in model.parameters() if p.grad is not None]))
-    if not (math.isfinite(step_loss) and math.isfinite(grad_norm)):  # registered: a diverged run scores 0 on DEV, never selected
+    if not (math.isfinite(step_loss) and math.isfinite(grad_norm)):  # registered: a diverged run is never selected and scores nothing
         json.dump({"code_sha": CODE_SHA, "data_sha": DATA_SHA, "arm": args.arm, "lr": args.lr, "aux_lr": args.aux_lr, "seed": args.seed, "diverged_at_step": step,
                    "loss_sum": step_loss, "grad_norm": grad_norm}, open(os.path.join(args.out, "diverged.json"), "w"))
         sys.exit(5)

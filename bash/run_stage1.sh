@@ -12,9 +12,10 @@
 #   --phase2    graft arms C, D, E, S (3 lrs + registered extension) and the seeds gate.json fixed, then the readout
 #   --readout   readout.py full + pareto (CPU)
 #   --sweep     after a crash: kill whatever still carries this WORK dir's marker and charge orphan time; launches nothing
-# GPU modes run under setsid + timeout (TERM, KILL 120 s later); on normal end or on TERM/INT/HUP to this script the whole
-# process group is killed and one GPU_RELEASE line is printed (group left, our compute apps on the assigned cards); exit 12 if
-# anything of ours is left. touch $WORK/outputs/STOP yields at the next segment boundary.
+# GPU modes refuse to start between 04:20 and 07:05 New York and run under setsid + timeout ending at the next 04:42 New York
+# (or HARD_TIMEOUT_H if sooner; KILL 60 s later); the runner must lead its own process group; on normal end or on TERM/INT/HUP
+# to this script the whole group gets TERM, 75 s grace, then KILL, and one GPU_RELEASE line is printed after up to 60 s of
+# re-polling (group left, our compute apps on the assigned cards), quoted again in the END line; exit 12 if anything is left. touch $WORK/outputs/STOP yields at the next segment boundary.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BASE=olmo2-1b
@@ -50,8 +51,7 @@ prechecks_passed() {
   uv run --locked python -I -c "import json, sys; r = json.load(open('$DATA/guard_selftest.json')); sys.exit(0 if r['all_pass'] and r['platform'] == 'linux' else 1)"
 }
 
-gpu_release() {  # $1 = process-group id of the setsid'd runner, $2 = exit code so far; never fails, always prints one line
-  set +e
+our_counts() {  # prints "<group members left> <our compute apps on the assigned cards> <nvidia-smi rc>"
   local left apps qrc
   left=$(pgrep -g "$1" | wc -l)
   apps=$(nvidia-smi -i "$GPUS" --query-compute-apps=pid --format=csv,noheader 2>/dev/null | while read -r p; do
@@ -59,17 +59,47 @@ gpu_release() {  # $1 = process-group id of the setsid'd runner, $2 = exit code 
   done | wc -l)
   nvidia-smi -i "$GPUS" --query-compute-apps=pid --format=csv,noheader > /dev/null 2>&1
   qrc=$?
-  local rc=$2
-  if [ "$left" -ne 0 ] || [ "$apps" -ne 0 ]; then rc=12; fi
-  echo "GPU_RELEASE base=$BASE mode=$MODE gpus=$GPUS group_left=$left our_compute_apps=$apps query_rc=$qrc exit=$rc at=$(TZ=America/New_York date '+%F %T %Z')"
+  echo "$left $apps $qrc"
+}
+
+gpu_release() {  # $1 = process-group id, $2 = exit code so far. Never fails; re-polls every 5 s for up to 60 s before exit 12.
+  set +e
+  local first now rc=$2
+  first=$(our_counts "$1")
+  now=$first
+  for _ in $(seq 12); do
+    set -- "$1" "$2" $now
+    [ "$3" -eq 0 ] && [ "$4" -eq 0 ] && break
+    sleep 5
+    now=$(our_counts "$1")
+  done
+  set -- "$1" "$2" $now
+  if [ "$3" -ne 0 ] || [ "$4" -ne 0 ]; then rc=12; fi
+  RELEASE_LINE="GPU_RELEASE base=$BASE mode=$MODE gpus=$GPUS first=[group_left apps rc: $first] final=[$now] exit=$rc at=$(TZ=America/New_York date '+%F %T %Z')"
+  echo "$RELEASE_LINE"
   return "$rc"
 }
 
-kill_group() {  # $1 = process-group id: TERM, 30 s grace for the runner's own shutdown, then KILL
+kill_group() {  # $1 = process-group id: TERM, 75 s grace (runner shutdown: 30 s proctree grace + SIGKILL + recount), then KILL
   kill -TERM -- "-$1" 2>/dev/null
-  for _ in $(seq 30); do pgrep -g "$1" > /dev/null || return 0; sleep 1; done
+  for _ in $(seq 75); do pgrep -g "$1" > /dev/null || return 0; sleep 1; done
   kill -KILL -- "-$1" 2>/dev/null
   sleep 2
+}
+
+ny_wall_s() {  # seconds from now to the next 04:42 New York, capped at HARD_TIMEOUT_H; exit 3 inside the 04:20-07:05 no-start window
+  python3 -I -c "
+import datetime, sys
+from zoneinfo import ZoneInfo
+now = datetime.datetime.now(ZoneInfo('America/New_York'))
+m = now.hour * 60 + now.minute
+if 4 * 60 + 20 <= m < 7 * 60 + 5:
+    sys.exit(3)
+end = now.replace(hour=4, minute=42, second=0, microsecond=0)
+if end <= now:
+    end += datetime.timedelta(days=1)
+print(int(min($HARD_TIMEOUT_H * 3600, (end - now).total_seconds())))
+"
 }
 
 case "$MODE" in
@@ -100,18 +130,27 @@ print(open('prereg/frozen_manifest.json').read())
     : "${GPUS:?set GPUS to the card indices sv1 assigned}"
     case ",$GPUS," in *,0,*) echo "GPU 0 is never used"; exit 2 ;; esac
     STAGE="${MODE#--}"
+    WALL=$(ny_wall_s) || { echo "no start between 04:20 and 07:05 New York"; exit 3; }
+    echo "START base=$BASE mode=$MODE gpus=$GPUS cap_card_h=$CAP wall_s=$WALL at=$(TZ=America/New_York date '+%F %T %Z')"
     set +e
-    BASE_MODEL_DIR="$(cat "$DATA/base_model_dir.txt")" setsid timeout -s TERM -k 120 "${HARD_TIMEOUT_H}h" \
+    BASE_MODEL_DIR="$(cat "$DATA/base_model_dir.txt")" setsid timeout -s TERM -k 60 "${WALL}s" \
       uv run --locked python -I scripts/queue_runner.py "$STAGE" --base "$BASE" --out "$OUT" --data "$DATA/train.jsonl" \
       --gpus "$GPUS" --cap_card_h "$CAP" &
     PGID=$!
-    trap 'kill_group "$PGID"; gpu_release "$PGID" 143; exit $?' TERM INT HUP
+    if [ "$(ps -o pgid= -p "$PGID" | tr -d ' ')" != "$PGID" ]; then
+      kill -KILL "$PGID" 2>/dev/null
+      echo "runner $PGID does not lead its own process group; killed, nothing ran"
+      exit 13
+    fi
+    trap 'kill_group "$PGID"; gpu_release "$PGID" 143; RC=$?; echo "END rc=$RC $RELEASE_LINE"; exit $RC' TERM INT HUP
     wait "$PGID"
     RC=$?
     trap - TERM INT HUP
     kill_group "$PGID"
     gpu_release "$PGID" "$RC"
-    exit $?
+    RC=$?
+    echo "END rc=$RC $RELEASE_LINE"
+    exit $RC
     ;;
   *) echo "unknown mode $MODE"; exit 2 ;;
 esac

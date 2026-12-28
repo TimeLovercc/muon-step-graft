@@ -3,7 +3,7 @@
 Ruler. Each GSM8K test question (1319) and its 7 GSM-Plus perturbations form one cluster; a run's score on a cluster is its mean
 strict accuracy over the cluster's 8 items. The clusters are split once by a fixed permutation (SPLIT_SEED) into DEV (400, used
 only to choose learning rates on seed 0) and TEST (the other 919, used only for registered readings); bootstraps resample TEST
-clusters. A diverged run scores 0 on DEV.
+clusters. A diverged run is excluded from every lr choice (never selected) and scores nothing.
 
 Run grid (seed 0 unless said otherwise; every run of every arm is evaluated on GSM8K and the five commonsense tasks):
   A = adamw, B = muon (RMS-matched Muon, Moonlight 0.2 RMS): matrix lr over the frozen 5-level GATE_GRID at AUX_MAIN, then the
@@ -21,8 +21,14 @@ Run grid (seed 0 unless said otherwise; every run of every arm is evaluated on G
         reversed (CI high < 0), no_gap (CI high < MIN_GAP), else underpowered. Gate PASS iff both readings pass and no
         DEV-best (matrix lr, aux lr, tuned matrix lr) is at a grid edge; a DEV-best still at an edge after its extension stops
         phase 1 at once (gate_doomed).
-        extension_needed (registered, once): gate not passed with seeds 0-2, no edge, and neither reading reversed or no_gap
-        (so at least one is underpowered) -> seeds 3, 4 at all four cells, then `gate --seeds 0,1,2,3,4` is final.
+        extension_needed (registered, once): gate not passed with seeds 0-2, no edge, neither reading reversed or no_gap, and
+        every reading that is not pass has a positive gap point estimate (sv0 C4) -> seeds 3, 4 at all four cells, then
+        `gate --seeds 0,1,2,3,4` is final.
+        cause (sv0 W3): PASS; SEARCH_INCOMPLETE (grid edge after extension, or a diverged selected run; named); TUNED_AUX_ONLY_FAIL
+        (equal_aux passes, tuned_aux does not); REVERSED; NO_GAP; UNDERPOWERED_NONPOSITIVE_GAP (underpowered with gap <= 0, no
+        extension); EXTENSION_PENDING; UNDERPOWERED_AFTER_EXTENSION. Only NO_GAP and REVERSED mean "no gap on this base".
+        Nominal 95%: sv0's simulation at n = 3, N = 919 gives coverage 0.92-0.996 and a null pass rate per reading <= ~5%
+        including the extension; it is not an exact 95% CI.
         dev_lr_stability: share of 1,000 DEV-cluster resamples that pick the same matrix lr (descriptive).
         seeds_for_full: from the equal_aux variance terms only (no graft run exists yet), the projected half-width of a ratio
         with numerator and denominator of this precision, at f = 0.8, for n = 3 and 5 seeds (SE scaled by sqrt(n_gate/n));
@@ -213,8 +219,8 @@ def gate_doomed(out, after):
     order = ["matrix", "aux", "tuned"]
     edges = {f"{a}_{k}": bool(checks[k](a)) for k in order[:order.index(after) + 1] for a in ("adamw", "muon")}
     if any(edges.values()):
-        json.dump({"pass": False, "reason": f"DEV-best at a grid edge after its extension ({after} search)", "edges": edges},
-                  open(os.path.join(out, "gate.json"), "w"), indent=1)
+        json.dump({"pass": False, "cause": "SEARCH_INCOMPLETE", "reason": f"DEV-best at a grid edge after its extension ({after} search)",
+                   "edges": edges}, open(os.path.join(out, "gate.json"), "w"), indent=1)
         return True
     return False
 
@@ -314,7 +320,8 @@ def gate(out, seeds):
              "A_tuned": ("adamw", ta[0], xa[0]), "B_tuned": ("muon", tb[0], xb[0])}
     bad = diverged_cells(out, cells, seeds)
     if bad:
-        json.dump({"pass": False, "reason": "diverged run at a selected cell", "runs": bad}, open(os.path.join(out, "gate.json"), "w"), indent=1)
+        json.dump({"pass": False, "cause": "SEARCH_INCOMPLETE", "reason": "diverged run at a selected cell", "runs": bad},
+                  open(os.path.join(out, "gate.json"), "w"), indent=1)
         print(json.dumps({"pass": False, "diverged_selected_runs": bad}))
         return
     G, Gf, G8, CS, info = load(out, cells, seeds)
@@ -332,14 +339,20 @@ def gate(out, seeds):
     stab = {arm: dev_lr_stability(out, arm, rng) for arm in ("adamw", "muon")}
     passed = bool(eq["pass"] and tuned["pass"] and not any(edges.values()))
     decisive_against = {eq["status"], tuned["status"]} & {"reversed", "no_gap"}
-    extension = bool(not passed and n_g == 3 and not any(edges.values()) and not decisive_against)
+    positive = all(r["gap_A_minus_B_points"] > 0 for r in (eq, tuned) if not r["pass"])
+    extension = bool(not passed and n_g == 3 and not any(edges.values()) and not decisive_against and positive)
+    statuses = {eq["status"], tuned["status"]}
+    cause = ("PASS" if passed else "SEARCH_INCOMPLETE" if any(edges.values()) else
+             "TUNED_AUX_ONLY_FAIL" if eq["pass"] and not tuned["pass"] else "REVERSED" if "reversed" in statuses else
+             "NO_GAP" if "no_gap" in statuses else "EXTENSION_PENDING" if extension else
+             "UNDERPOWERED_NONPOSITIVE_GAP" if not positive else "UNDERPOWERED_AFTER_EXTENSION")
     res = {"seeds": seeds, "n_dev": len(DEV), "n_test": len(TEST), "dev_seed0": {"adamw_lr": la[1], "muon_lr": lb[1],
            "adamw_aux": xa[1], "muon_aux": xb[1]}, "grids": {"adamw": grid(out, "adamw"), "muon": grid(out, "muon"),
            "adamw_aux": auxgrid(out, "adamw"), "muon_aux": auxgrid(out, "muon"), "adamw_tuned": tuned_grid(out, "adamw"),
            "muon_tuned": tuned_grid(out, "muon")}, "cells": cells, "best_at_grid_edge": edges, "dev_lr_stability": stab,
-           "equal_aux": eq, "tuned_aux": tuned, "pass": passed, "extension_needed": extension}
+           "equal_aux": eq, "tuned_aux": tuned, "pass": passed, "extension_needed": extension, "cause": cause}
     json.dump(res, open(os.path.join(out, "gate.json"), "w"), indent=1)
-    print(json.dumps({"pass": passed, "extension_needed": extension, "best_at_grid_edge": edges, "dev_lr_stability": stab,
+    print(json.dumps({"pass": passed, "cause": cause, "extension_needed": extension, "best_at_grid_edge": edges, "dev_lr_stability": stab,
                       "seeds_for_full": eq["seeds_for_full"],
                       **{k: {x: res[k][x] for x in ["gap_A_minus_B_points", "gap_ci95", "df", "gap_boot_ci95", "status",
                                                      "forget_gap_B_minus_A_points", "forget_gap_ci95"]}

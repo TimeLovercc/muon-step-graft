@@ -201,7 +201,8 @@ class Runner:
         if over:
             raise Halt(8, "card memory.used reached 88,000 MiB; every job tree is killed", cards=over)
         if self.ledger["card_seconds"] >= self.cap_s:
-            raise Halt(4, "cumulative card-hour cap reached; every job tree is killed", card_h=self.ledger["card_seconds"] / 3600)
+            raise Halt(4, "CAP_STOP: cumulative card-hour cap reached; every job tree is killed (gate unread if in phase 1)",
+                       card_h=self.ledger["card_seconds"] / 3600)
         if self.budget is not None and self.ledger["stage_seconds"][self.stage] >= self.budget[0]:
             raise Halt(self.budget[1], f"{self.stage} over its budget of {self.budget[0] / 3600:.2f} card-h",
                        stage_card_h=self.ledger["stage_seconds"][self.stage] / 3600)
@@ -292,7 +293,7 @@ class Runner:
                    budget_card_h=None if budget is None else budget[0] / 3600)
         self.check_signal()
         if self.ledger["card_seconds"] >= self.cap_s:
-            raise Halt(4, "cumulative card-hour cap already reached; nothing launched", card_h=self.ledger["card_seconds"] / 3600)
+            raise Halt(4, "CAP_STOP: cumulative card-hour cap already reached; nothing launched", card_h=self.ledger["card_seconds"] / 3600)
         if budget is not None and self.ledger["stage_seconds"][stage] >= budget[0]:
             raise Halt(budget[1], f"{stage} budget already used; nothing launched")
 
@@ -329,7 +330,7 @@ class Runner:
 
 
 def mark_diverged(job):
-    """Registered: a diverged run scores 0 on DEV (readout.diverged) and is never selected; it saved no model."""
+    """Registered: a diverged run is never selected and scores nothing (readout.diverged); it saved no model."""
     assert not os.path.exists(f"{job['dir']}/model"), job["dir"]
     json.dump({"diverged": True, "bytes_freed": 0}, open(job["done"], "w"))
 
@@ -379,9 +380,18 @@ def stage_smoke(R):
     base = os.environ["BASE_MODEL_DIR"]
     mid = {"adamw": 2e-5, "muon": 5e-5, "graft_c": 2e-5, "graft_d": 5e-5, "graft_e": 2e-5, "graft_s": 2e-5}
     jobs = [train_job(R, arm, mid[arm], AUX_MAIN, 0, smoke=True) for arm in FULL_ARMS]
+    hz = run_dir(R.out, "adamw", mid["adamw"], AUX_MAIN, 0) + "_horizon_smoke"  # sv0 R1: a job's whole horizon on the run dir
+    hz_train = PY + [f"{HERE}/train.py", "--base", R.a.base, "--arm", "adamw", "--lr", f"{mid['adamw']:g}", "--aux_lr", f"{AUX_MAIN:g}",
+                     "--seed", "0", "--data", R.a.data, "--out", hz, "--max_steps", "20"]
+    hz_segs = [[hz_train, f"{hz}/train_summary.json"],
+               [PY + [f"{HERE}/eval_gsm8k.py", f"{hz}/model", f"{hz}/gsm8k", "--limit", "2"], f"{hz}/gsm8k/gsm8k_summary.json"],
+               [PY + [f"{HERE}/eval_commonsense.py", f"{hz}/model", f"{hz}/cs", "--limit", "5"], f"{hz}/cs/commonsense_summary.json"],
+               [PY + [f"{HERE}/drop_model.py", hz], f"{hz}/model_dropped.json"]]
+    horizon = {"name": os.path.basename(hz), "segments": hz_segs, "done": hz_segs[-1][1], "cap_h": TRAIN_CAP_H, "dir": hz,
+               "accept_rc": (0,), "smoke": True}
     jobs += [gsm_job(base, f"{R.out}/smoke/base_gsm8k", "base_gsm8k_smoke", ("--limit", "8")),
              cs_job(base, f"{R.out}/smoke/base_cs", "base_cs_smoke", ("--limit", "20"))]
-    R.run_wave(jobs)
+    R.run_wave(jobs + [horizon])
     keys = ("smoke_pass", "mechanism_ok", "min_frac_elements_changed", "params_not_moved", "max_mem_reserved_mib", "wall_s")
     reports = {j["name"]: {k: jsonf(j["done"])[k] for k in keys} for j in jobs[:len(FULL_ARMS)]}
     g = jsonf(f"{R.out}/smoke/base_gsm8k/gsm8k_summary.json")
@@ -390,6 +400,10 @@ def stage_smoke(R):
     gate = {"arms": reports,
             "arms_pass": all(r["smoke_pass"] for r in reports.values()),
             "graft_s_froze_multipliers": os.path.exists(f"{s_dir}/static_mult.json"),
+            "horizon_ok": (jsonf(f"{hz}/gsm8k/gsm8k_summary.json")["n"] == 16 and
+                           all(t["n"] == 5 for t in jsonf(f"{hz}/cs/commonsense_summary.json")["tasks"].values()) and
+                           jsonf(f"{hz}/model_dropped.json")["bytes_freed"] > 0 and not os.path.exists(f"{hz}/model")),
+            "horizon_train_max_mem_reserved_mib": jsonf(f"{hz}/train_summary.json")["max_mem_reserved_mib"],
             "base_gsm_items_64": g["n"] == 64,
             "base_cs_n_20_each": all(t["n"] == 20 for t in c["tasks"].values()),
             "base_cs_max_mem_reserved_mib": c["max_mem_reserved_mib"],
@@ -400,7 +414,7 @@ def stage_smoke(R):
             "ledger_running_empty": R.ledger["running"] == {},
             "smoke_card_h": R.ledger["stage_seconds"]["smoke"] / 3600,
             "train_s_per_step": {n: r["wall_s"] / SMOKE_STEPS[n.split("_lr")[0]] for n, r in reports.items()}}
-    gate["ok"] = all(gate[k] for k in ("arms_pass", "graft_s_froze_multipliers", "base_gsm_items_64", "base_cs_n_20_each",
+    gate["ok"] = all(gate[k] for k in ("arms_pass", "graft_s_froze_multipliers", "horizon_ok", "base_gsm_items_64", "base_cs_n_20_each",
                                        "card_below_88000", "no_survivors", "ledger_running_empty"))
     json.dump(gate, open(f"{R.out}/smoke_gate.json", "w"), indent=1)
     R.event("smoke gate", ok=gate["ok"])
@@ -459,8 +473,8 @@ def phase1(R):
 
     def doomed(after):
         if gate_doomed(R.out, after):
-            R.event("registered gate cannot pass: DEV-best at a grid edge after its extension", after=after)
-            raise Halt(7, "registered gate cannot pass on this base (grid edge); nothing more is launched")
+            R.event("SEARCH_INCOMPLETE: DEV-best at a grid edge after its extension", after=after)
+            raise Halt(7, "SEARCH_INCOMPLETE: registered gate cannot pass on this base (grid edge); nothing more is launched; report to sv0")
 
     def cells():
         return sorted({(arm, best_lr(R.out, arm)[0], AUX_MAIN) for arm in gate_arms} |
@@ -482,10 +496,10 @@ def phase1(R):
         R.event("registered gate extension: seeds 3-4 at the four gate cells")
         settle(R, lambda: [(arm, lr, aux, s) for arm, lr, aux in cells() for s in (3, 4)])
         gate_readout("0,1,2,3,4")
-    passed = jsonf(f"{R.out}/gate.json")["pass"]
-    R.event("registered gate (G2 StartCheck)", passed=passed)
-    if not passed:
-        raise Halt(7, "registered gate failed on this base: no graft runs here; the next base of the frozen list needs its own READY")
+    g = jsonf(f"{R.out}/gate.json")
+    R.event("registered gate (G2 StartCheck)", passed=g["pass"], cause=g["cause"])
+    if not g["pass"]:
+        raise Halt(7, f"{g['cause']}: registered gate failed on this base; no graft runs here; report to sv0 before any next base")
 
 
 def phase2(R):

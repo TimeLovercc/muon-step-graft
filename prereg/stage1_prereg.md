@@ -104,7 +104,9 @@ nothing is tuned on a base to make a gap appear.
 
 ## 4. Data and ruler
 
-- Training: Can Muon's MetaMathQA 100k GSM subset, rebuilt by `scripts/build_subset.py` (sha256 db17be91...), prompt
+- Training: Can Muon's MetaMathQA 100k GSM subset, rebuilt by `scripts/build_subset.py`. Two hashes name the same file (sv0 W1):
+  the line hash db17be91... (sha256 over newline-stripped lines, checked by `build_subset.py` and `precheck.py`) and the file
+  sha256 0bee3ad9... (`frozen_manifest.json` data_sha, `train_summary.json` data_sha). Prompt
   `Q: {query}\nA: `, target = response before `\nThe answer is:` plus EOS, loss on target tokens only.
 - Target ruler: each of the 1319 GSM8K test questions plus its 7 GSM-Plus perturbations (qintongli/GSM-Plus @ 3b708db5;
   `critical thinking` excluded, no numeric answer) form one cluster of 8 items. Greedy decoding, Can Muon's prompt, stop at
@@ -142,9 +144,22 @@ nothing is tuned on a base to make a gap appear.
    underpowered. Gate PASS iff both equal_aux and tuned_aux are pass and no DEV-best is at a grid edge. Forgetting gap B - A is
    reported with its CI, not gating. DEV lr-choice stability (share of 1,000 DEV-cluster resamples picking the same matrix lr)
    is reported.
-7. Registered extension, once: if the gate does not pass with seeds 0-2, no DEV-best is at an edge, and neither reading is
-   reversed or no_gap (so at least one is underpowered), seeds 3 and 4 run at all four gate cells and `gate --seeds 0,1,2,3,4`
-   is final. This adds seeds, never tunes.
+7. Registered extension, once: if the gate does not pass with seeds 0-2, no DEV-best is at an edge, neither reading is
+   reversed or no_gap, and every reading that is not pass has a positive gap point estimate (sv0 C4: from a gap <= 0 at three
+   seeds, passing at five is negligible), seeds 3 and 4 run at all four gate cells and `gate --seeds 0,1,2,3,4` is final. This
+   adds seeds, never tunes.
+   Calibration of the registered interval (sv0 W2, simulation on mmc 2026-12-27, 1,000 reps per cell, exact gap_reading math,
+   binary items, 8 per cluster, 919 TEST clusters, per-arm seed sd 0-3.6 points): nominal 95 %, simulated coverage 0.92-0.996
+   (conservative at seed sd <= 0.7 pt because item noise enters both variance terms; mildly anti-conservative, 0.92-0.95, at seed
+   sd 1.4-3.6 pt); null probability that one reading ends pass, including the extension, 0.000-0.048; the gate needs both
+   readings. Power per reading including the extension, true gap ~2 / ~3 / ~4.5 points: seed sd 0.7 pt 0.52 / 0.99 / 1.00;
+   1.4 pt 0.48 / 0.90 / 1.00; 2.4 pt 0.31 / 0.65 / 0.92. Wrong no_gap at a true gap of ~2: 0.015-0.085. The interval is
+   therefore not an exact 95 % CI, and a true 2-point gap is detected only about half the time.
+   Outcome labels (sv0 W3), written to `gate.json` "cause" and quoted in the exit-7 message: PASS; SEARCH_INCOMPLETE (a DEV-best
+   at a grid edge after its extension, or a diverged selected run; named); TUNED_AUX_ONLY_FAIL (equal_aux passes, tuned_aux does
+   not: a Bagai et al. replication); REVERSED; NO_GAP; UNDERPOWERED_NONPOSITIVE_GAP; UNDERPOWERED_AFTER_EXTENSION; and CAP_STOP
+   (ledger cap, exit 4, gate unread). Every non-PASS outcome goes to sv0 before the next base is requested; only NO_GAP and
+   REVERSED count as "no gap on this base".
 8. Seeds for Stage 1b, fixed before any graft run: with se_g = sqrt(v_seed + v_clu) of the equal_aux reading at the gate's
    n_g seeds, the projected half-width of a ratio at f = 0.8 with n seeds is 1.96 se_g sqrt(n_g / n) sqrt(1 + 0.8^2) / gap;
    Stage 1b uses the smallest n in {3, 5} (at least n_g) with half-width <= 0.35, else 5 seeds labelled underpowered.
@@ -190,6 +205,11 @@ Measured nothing yet. Estimate for olmo2-1b on RTX PRO 6000 Blackwell: ~0.75 car
   measured job time x 26 + spent would pass the cap, and the ledger cap stops any extension that would.
 - Round 2 (separate READY after the gate): phase 2, 12-16 sweep runs + 6(n-1) seed runs, about 20 card-h at n = 3 and 32 at
   n = 5; the cap is raised only with that READY.
+- Launcher (sv0 C1-C3): refuses to start between 04:20 and 07:05 New York; runs the runner under `setsid timeout` ending at
+  the next 04:42 New York (or 34 h if sooner) with KILL 60 s later, printing the wall in a START line; checks that the runner
+  leads its own process group before installing its signal trap (else kills it, exit 13); on any end it gives the group TERM,
+  75 s grace, then KILL, re-polls our group members and compute apps every 5 s for up to 60 s, and prints GPU_RELEASE (first and
+  final counts) and an END line quoting it; exit 12 only if something of ours is still there after the re-poll.
 - Process: sv0 checks this prereg and the frozen diff; READY/GO through sv1 per round; never GPU 0; mmc 3-card cap; whole-card
   memory.used guard at 88,000 MiB on assigned cards; one job per assigned card slot; no launch whose projected end crosses
   04:25 New York and a kill at 04:40 if anything still runs; launcher runs the runner under setsid + timeout (TERM, KILL after
@@ -206,11 +226,16 @@ Measured nothing yet. Estimate for olmo2-1b on RTX PRO 6000 Blackwell: ~0.75 car
 Smoke (one card): all six arms through the real `train.py` (first step = the 32 longest examples), every trained tensor moved,
 graft norm relerr < 1e-3 and cos > 0.999 (C, D, E), S froze its multipliers and freed its AdamW moments (110 steps),
 max_memory_reserved < 88,000 MiB; base GSM ruler on 8 clusters (64 items) and commonsense on 20 docs per task through the real
-eval scripts; empty sessions and ledger after each job. Stage A: base full evals; A@2e-5 and B@5e-5 seed 0 with strict parse
+eval scripts; one AdamW job over its whole horizon on its own run dir (20 steps, bf16 save, GSM ruler on 2 clusters,
+commonsense on 5 docs per task, model deletion; sv0 R1); empty sessions and ledger after each job. Stage A: base full evals; A@2e-5 and B@5e-5 seed 0 with strict parse
 >= 0.95, GSM8K-only strict accuracy >= 0.30, truncation <= 0.05; 8 raw outputs per model saved to `stageA_samples.json` and read
 by the main session before phase 1 is requested.
 
 ## 9. Changes from the auto-pilot registration of 2026-12-27 07:11 PST (pilot_seed/)
+
+sv0 conditions (ruling 2026-12-27 19:11 EST, still before any GPU number): C1-C3 launcher window, leader check, grace and
+re-poll; C4 extension needs a positive gap estimate; W1-W4 hash names, interval calibration, outcome labels, verification
+record for OpenReview GPYH0UPouD (`tasks/critiques/c1_literature.md`); R1 smoke horizon job.
 
 Cycle 2 revision (after `tasks/critiques/c2_codex.md`, still before any GPU number): gate CI by Welch-Satterthwaite t over
 seed and cluster variance with status labels and one registered seed extension; one matrix-lr alternation at the tuned aux;

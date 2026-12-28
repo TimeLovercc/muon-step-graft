@@ -66,3 +66,10 @@ Qwen3.8 起改用 Muon（2608.30320 §3.1），但最小的是 27B，base 仓库
 | `zai-org/GLM-4.5-Air-Base` | 106B，12B 激活 | [2508.06471](https://arxiv.org/abs/2508.06471)：Muon 用于除 embedding、bias、RMSNorm 外的全部参数（含 LM head） |
 | `OptimizerStudy/muon_1.2b_8` 对 `adamw_1.2b_8`（另有 130m/300m/520m） | 1.2B，193B tokens | [2509.02046](https://arxiv.org/abs/2509.02046)，**配对模型**；Muon 预训练时 `muon_to_adam_lr 0.3` |
 | `dmis-lab/OSP-1.4B-100B-Muon` 对 `OSP-1.4B-100B-Adam` | 1.4B | [2506.19697](https://arxiv.org/abs/2506.19697)，配对模型（1T 版本结构不同） |
+
+## 核实记录：Bagai、Geiping、Orvieto（OpenReview GPYH0UPouD）（sv0 W4，2026-12-27 19:17 EST 补记）
+
+- 18:16 EST 文献子代理没能打开 OpenReview 论坛页（被验证码挡住）。sv0 之后从 mmini 和 mmc 访问 OpenReview API 与 PDF，同样返回 403 验证页。
+- 标题、作者和会场（NeurIPS 2026 OPT workshop）是从 NeurIPS 官网的 workshop 页面确认的，不是从 OpenReview 原文。
+- 上文第 8 行引用的数字（默认辅助学习率下差 0.113 NLL；调好辅助学习率后 1.8745 对 1.8714，四个数据集都成立）来自子代理当时读到的页面摘要文字，尚未与论文 PDF 逐字核对。
+- 在 STATUS、预注册之外的任何书面使用之前，必须先在 mmini 已登录的浏览器里（`authenticated-browser-fetch` 技能）打开论坛页和 PDF，逐字核对标题、作者、会场和上述数字。
