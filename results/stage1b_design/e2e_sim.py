@@ -99,15 +99,14 @@ def run(name, out, **kw):
 
 ROOT = sys.argv[1]
 H1 = {"adamw": (0.58, 2e-5, 1.0), "muon": (0.52, 5e-5, 3.0), "graft_c": (0.575, 2e-5, 1.2), "graft_d": (0.525, 5e-5, 2.8),
-      "graft_e": (0.545, 4e-5, 2.0), "graft_s": (0.565, 2e-5, 1.5)}
-H0 = dict(H1, graft_c=(0.522, 4e-5, 2.9), graft_d=(0.578, 5e-5, 1.1), graft_e=(0.52, 4e-5, 3.0), graft_s=(0.52, 4e-5, 3.0))
+      "graft_e": (0.545, 4e-5, 2.0)}
+H0 = dict(H1, graft_c=(0.522, 4e-5, 2.9), graft_d=(0.578, 5e-5, 1.1), graft_e=(0.52, 4e-5, 3.0))
 run("H1 true (C ~ A, D ~ B, E halfway)", f"{ROOT}/h1", arms=H1)
 run("H0 true (C ~ B, D ~ A)", f"{ROOT}/h0", arms=H0)
 run("H1 true but B at its tuned aux beats C (tuned gap passes the gate)", f"{ROOT}/h1_tuned_fail", arms=H1,
     tuned={"A_tuned": (2e-5, 3e-5, 0.615), "B_tuned": (5e-5, 3e-5, 0.585), "C_at_B_tuned_aux": 0.58})
 run("H1 true and C at B_tuned's aux beats B_tuned", f"{ROOT}/h1_tuned_ok", arms=H1,
     tuned={"A_tuned": (2e-5, 3e-5, 0.615), "B_tuned": (5e-5, 3e-5, 0.555), "C_at_B_tuned_aux": 0.605})
-run("H1 true, S optimum beyond the grid (S void only)", f"{ROOT}/h1_s_edge", arms=dict(H1, graft_s=(0.565, 3.2e-4, 1.5)))
 run("H1 true, E optimum beyond the grid (allocation unavailable)", f"{ROOT}/h1_e_edge", arms=dict(H1, graft_e=(0.545, 3.2e-4, 2.0)))
 build(f"{ROOT}/c_edge", arms=dict(H1, graft_c=(0.575, 3.2e-4, 1.2)))
 print("== C optimum beyond the grid: phase 2 early stop fires:", R.best_lr(f"{ROOT}/c_edge", "graft_c")[2],

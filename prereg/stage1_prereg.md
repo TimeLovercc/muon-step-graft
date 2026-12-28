@@ -39,7 +39,7 @@ Per block matrix l at step t with gradient G (same gradient for every update rul
 | C `graft_c` | -lr ‖u_adam,l‖ u_muon,l / ‖u_muon,l‖ | Muon direction, AdamW per-matrix norm |
 | D `graft_d` | -lr ‖u_muon,l‖ u_adam,l / ‖u_adam,l‖ | AdamW direction, Muon per-matrix norm (mirror) |
 | E `graft_e` | -lr s_t u_muon,l, s_t = sqrt(Σ_l‖u_adam,l‖²)/sqrt(Σ_l‖u_muon,l‖²) | Muon direction and Muon's allocation, one scalar per step matching AdamW's aggregate norm |
-| S `graft_s` | as C for steps 1-100; then -lr m_l u_muon,l with m_l = mean of ‖u_adam,l‖/‖u_muon,l‖ over steps 51-100, AdamW moments freed | static per-matrix multipliers |
+| S `graft_s` | as C for steps 1-100; then -lr m_l u_muon,l with m_l = mean of ‖u_adam,l‖/‖u_muon,l‖ over steps 51-100, AdamW moments freed | static per-matrix multipliers; smoke only, not run in Stage 1b (section 6) |
 
 Reference per-matrix step (G4, defined before any result): the step AdamW would give matrix l at step t is ‖lr_t u_adam,l‖_F,
 computed from the arm's own gradient stream with the shared schedule lr_t; the relative step is that norm over ‖W_l‖_F before
@@ -54,7 +54,7 @@ with no AdamW-derived temporal factor), and its calibration window (steps 51-100
 young second moments; S is therefore descriptive only, and a static-vs-dynamic split of the per-matrix effect, with
 calibration after warmup, is a Stage 2 question (cycle 3). Each arm still chooses its own lr on DEV and computes its norms on its own gradient
 history, so these are differences between update rules at each rule's best lr, not single-variable differences between realized
-trajectories. The seed-0 sweeps also give C, E and S at identical lr values (shared AdamW-scale grid), reported descriptively.
+trajectories. The seed-0 sweeps also give C and E at identical lr values (shared AdamW-scale grid), reported descriptively.
 
 - H1 (magnitude): the residual gap is carried by update magnitude. Prediction: f_C = (C-B)/(A-B) >= 0.7 and the mirror D keeps
   at least half of B's deficit, r_D = (A-D)/(A-B) >= 0.5.
@@ -193,13 +193,17 @@ Revised in cycle 3 (2026-12-27, before any GPU number; agy critique `tasks/criti
 after phase 1 and before the round-2 READY; phase 1 runs unchanged on 1220ec4 (code_sha and eval shas unchanged, so every
 phase-1 run stays valid).
 
-- lr grids: C, E, S on the factor-2 lattice through A's DEV-best b_A, D through B's b_B, each spanning min(b_A, b_B)/2 ..
+Cycle 5 (2026-12-27, before any phase-2 run): arm S (`graft_s`) is dropped from Stage 1b because it is descriptive only (its
+calibration window lies inside warmup) and superseded by S2 in Stage 2 (section 10), and dropping it keeps the round-2 worst case
+below 50 card-h (section 7); the smoke still runs S (section 8).
+
+- lr grids: C, E on the factor-2 lattice through A's DEV-best b_A, D through B's b_B, each spanning min(b_A, b_B)/2 ..
   max(b_A, b_B)*2 (always b/2, b, 2b; e.g. b_A 2e-5, b_B 5e-5 gives C 1e-5..8e-5 and D 1.25e-5..1e-4, 4 levels each), seed 0,
   aux 1e-5; one registered edge extension; a grid where every run diverged gets one level below its low edge, and an arm with
   no non-diverged run after that has no DEV-best (an unfinished search).
 - Early stop (registered): after the seed-0 sweeps, if C or D has its DEV-best at a grid edge (or no DEV-best), the primary
-  verdict can only be inconclusive; phase 2 exits 7 before any seed run. E or S at an edge only drops that arm's seeds and its
-  own readings.
+  verdict can only be inconclusive; phase 2 exits 7 before any seed run. E at an edge only drops its seeds and its own
+  readings.
 - Seeds: n from the seed plan (readout.py `seed_plan`: t(0.975, df_n) with the seed term scaled by n_gate/n and the fixed
   cluster term unscaled, replacing the 1.96 projection), n in {3, 5}; seeds 1..n-1 for every arm whose search finished, at
   its DEV-best lr (A and B reuse the gate's seeds), and for the gate's tuned cells A_tuned, B_tuned when they differ from its
@@ -209,9 +213,9 @@ phase-1 run stays valid).
   (forgetting); CI = Z +- t(0.975, df) sqrt(v_seed + v_unit), df by Welch-Satterthwaite; a ratio num/den has the
   Fieller-type set {tau : |Z(num - tau den)| <= its t half-width} on the tau grid [-3, 4]; a set reaching the grid edge is
   unbounded. Synthetic coverage check: `results/stage1b_design/coverage_sim.txt`.
-- Arm groups: primary {A, B, C, D}, allocation {E}, descriptive {S}, tuned {A_tuned, B_tuned, C_at_B_tuned_aux}. A diverged selected run, a
+- Arm groups: primary {A, B, C, D}, allocation {E}, tuned {A_tuned, B_tuned, C_at_B_tuned_aux}. A diverged selected run, a
   DEV-best at a grid edge or strict parse < 0.95 voids only its own group's readings (primary: inconclusive; E: allocation
-  sub-verdict unavailable; S: f_S not reported).
+  sub-verdict unavailable).
 - Primary verdict (TEST, strict, cluster scores):
   - magnitude_supported: f_C >= 0.7, lo(f_C) > 0.4, r_D >= 0.5, lo(r_D) > 0.2
   - magnitude_refuted_geometry: f_C <= 0.3, hi(f_C) < 0.6, r_D <= 0.3, hi(r_D) < 0.6
@@ -221,7 +225,7 @@ phase-1 run stays valid).
   and magnitude_supported also needs f_C_tuned = (C_at_B_tuned_aux - B_tuned)/(A_tuned - B_tuned) >= 0.5 with lo > 0;
   otherwise the verdict is magnitude_supported_equal_aux_only. For a refuted verdict f_C_tuned is reported only.
 - Norm-allocation sub-verdict (with either supported form, E usable): per_matrix_norms if a_CE >= 0.3 and lo(a_CE) > 0;
-  aggregate_magnitude if f_E >= 0.7, lo(f_E) > 0.4 and hi(a_CE) < 0.3; else mixed. f_S reported (descriptive), no verdict.
+  aggregate_magnitude if f_E >= 0.7, lo(f_E) > 0.4 and hi(a_CE) < 0.3; else mixed.
 - Forgetting (secondary): read only if F_B - F_A >= 1.0 point with CI low > 0; same bands on f_C and r_D computed on F.
 - Sensitivity (seed 0 also chose the lrs; flexible extraction; GSM8K questions only; seeds after 0 only): supported needs
   f_C >= 0.4 and r_D >= 0.2 in all three, refuted f_C <= 0.6 and r_D <= 0.6, else inconclusive; per_matrix_norms needs
@@ -245,12 +249,14 @@ Measured nothing yet. Estimate for olmo2-1b on RTX PRO 6000 Blackwell: ~0.75 car
   (26 runs on the path without extensions; extensions add at most 6 sweep runs and 8 seed runs). Hard ledger cap `CAP=40`
   card-h cumulative in `bash/run_stage1.sh` (sv0 G6: first round <= 30-40); Stage A's projection gate stops before phase 1 if
   measured job time x 26 + spent would pass the cap, and the ledger cap stops any extension that would.
-- Round 2 (separate READY after the gate): phase 2 = sweep runs on the four graft lattices (12-32 before extensions, growing
-  with b_A/b_B: 16 at b_A 2e-5, b_B 5e-5; 32 at b_A 5e-6, b_B 2e-4) plus at most 4 extensions, 4(n-1) graft seed runs,
+- Round 2 (separate READY after the gate): phase 2 = sweep runs on the three graft lattices (9-24 before extensions, growing
+  with b_A/b_B: 12 at b_A 2e-5, b_B 5e-5; 24 at b_A 5e-6, b_B 2e-4) plus at most 3 extensions, 3(n-1) graft seed runs,
   2(n - n_gate) A/B equal-aux seed runs, up to 2(n - n_gate) tuned-cell runs, and n runs of C_at_B_tuned_aux when the tuned
   cells differ and B_tuned's aux lr is not AUX_MAIN. sv0 C2: the round-2 READY prints `readout.py phase2_size` (each lattice,
   the run count and the card-h at Stage A's measured job time) and sets CAP from it; over 50 card-h the round goes to the user
-  before sv1. An early stop (C or D at a grid edge) ends the round after the sweeps.
+  before sv1. An early stop (C or D at a grid edge) ends the round after the sweeps. sv0's worst case (b_A 5e-6, b_B 2e-4,
+  n 5, distinct tuned cells, B_tuned aux not AUX_MAIN) is 52 runs, 49.40 card-h at 0.95 card-h per job (65 runs, 61.75 card-h
+  with S, cycle 5).
 - Launcher (sv0 C1-C3): refuses to start between 04:20 and 07:05 New York; runs the runner under `setsid timeout` ending at
   the next 04:42 New York (or 34 h if sooner) with KILL 60 s later, printing the wall in a START line; checks that the runner
   leads its own process group before installing its signal trap (else kills it, exit 13); on any end it gives the group TERM,
@@ -298,7 +304,7 @@ AdamW recipe); outputs move off the repo to /home; maintenance-window and GPU_RE
 
 ## 10. Stage 2 (planned, not frozen; each step needs its own prereg)
 
-- If H1-allocation holds: static multipliers (arm S) as the memory-free fix against Muon, AdamW and the LoRA remedy of
+- If H1-allocation holds: static multipliers (arm S2 below) as the memory-free fix against Muon, AdamW and the LoRA remedy of
   arXiv:2605.10468 on full learning-forgetting Pareto fronts; second base (smollm3-3b) and one larger scale.
 - Switching attribution (Codex design flaw 3): matched AdamW/Muon pretraining pairs, OptimizerStudy `adamw_1.2b_8` vs
   `muon_1.2b_8` (arXiv:2509.02046) or OSP-1.4B-100B Adam vs Muon (arXiv:2506.19697): the switching penalty is the interaction
@@ -306,7 +312,7 @@ AdamW recipe); outputs move off the repo to /home; maintenance-window and GPU_RE
   AdamW fine-tuning); a task with nonzero base ability is chosen for those small models.
 - If H0 holds: the geometry mismatch measured with magnitude excluded, and the momentum-rule part separated from
   orthogonalization (a momentum-matched control: Muon direction on Adam's b1 0.9 EMA, AdamW direction on Nesterov 0.95).
-- Practical rule (cycle 4, agy c4 item 1; Stage 1 S stays descriptive because its window lies inside warmup): arm S2 calibrates
+- Practical rule (cycle 4, agy c4 item 1; Stage 1b drops S because its window lies inside warmup): arm S2 calibrates
   the static per-matrix multipliers m_l after warmup (steps 201-300, then frees the AdamW moments), with a stateless control
   W2 that scales Muon's per-matrix step in proportion to ||W_l||_F (the OrScale-type weight-norm rule, arXiv:2605.07815, with
   no AdamW anchoring); S2 vs W2 separates "AdamW's gradient-adaptive per-matrix norms" from

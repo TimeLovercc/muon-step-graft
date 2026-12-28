@@ -3,7 +3,7 @@
 Stage 1 revision (2026-12-27, ar-02f22669 cycle 1, frozen with prereg/stage1_prereg.md): every GPU stage refuses to start unless
 sha256 of scripts/*.py equals prereg/frozen_manifest.json; one training job = train -> GSM8K+GSM-Plus eval -> commonsense eval
 -> delete the model (kept_model_bytes = 0); run dirs carry the aux lr; phase1 = the sv0 G2 gate (matrix-lr sweeps, aux-lr sweeps,
-seeds at the equal-aux and tuned-aux cells), phase2 = the graft arms C, D, E, S and the seeds the gate fixed; no score is printed
+seeds at the equal-aux and tuned-aux cells), phase2 = the graft arms C, D, E and the seeds the gate fixed; no score is printed
 by the runner (numbers stay in files); no job launches if its projected end crosses 04:25 New York, and at 04:40 New York any
 running job is killed (exit 9); every exit prints one GPU_RELEASE line.
 
@@ -49,7 +49,7 @@ from zoneinfo import ZoneInfo
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from proctree import MARKER, SHIM_POLL_S, job_procs, kill_all, marked_procs, pid_is_marked, session_procs  # noqa: E402
-from optim_graft import CALIB_STEPS  # noqa: E402
+from optim_graft import ARMS, CALIB_STEPS  # noqa: E402
 from readout import (AUX_MAIN, FULL_ARMS, SCALE_ARM, auxgrid, best_aux, best_lr, best_tuned_lr, gate_doomed,  # noqa: E402
                      c_tuned_cell, gate_seed_plan, grid, run_dir, tuned_grid)
 
@@ -379,7 +379,7 @@ def stage_smoke(R):
         shutil.rmtree(d, ignore_errors=True)
     base = os.environ["BASE_MODEL_DIR"]
     mid = {"adamw": 2e-5, "muon": 5e-5, "graft_c": 2e-5, "graft_d": 5e-5, "graft_e": 2e-5, "graft_s": 2e-5}
-    jobs = [train_job(R, arm, mid[arm], AUX_MAIN, 0, smoke=True) for arm in FULL_ARMS]
+    jobs = [train_job(R, arm, mid[arm], AUX_MAIN, 0, smoke=True) for arm in ARMS]  # all six arms, S included (prereg section 8)
     hz = run_dir(R.out, "adamw", mid["adamw"], AUX_MAIN, 0) + "_horizon_smoke"  # sv0 R1: a job's whole horizon on the run dir
     hz_train = PY + [f"{HERE}/train.py", "--base", R.a.base, "--arm", "adamw", "--lr", f"{mid['adamw']:g}", "--aux_lr", f"{AUX_MAIN:g}",
                      "--seed", "0", "--data", R.a.data, "--out", hz, "--max_steps", "20"]
@@ -393,7 +393,7 @@ def stage_smoke(R):
              cs_job(base, f"{R.out}/smoke/base_cs", "base_cs_smoke", ("--limit", "20"))]
     R.run_wave(jobs + [horizon])
     keys = ("smoke_pass", "mechanism_ok", "min_frac_elements_changed", "params_not_moved", "max_mem_reserved_mib", "wall_s")
-    reports = {j["name"]: {k: jsonf(j["done"])[k] for k in keys} for j in jobs[:len(FULL_ARMS)]}
+    reports = {j["name"]: {k: jsonf(j["done"])[k] for k in keys} for j in jobs[:len(ARMS)]}
     g = jsonf(f"{R.out}/smoke/base_gsm8k/gsm8k_summary.json")
     c = jsonf(f"{R.out}/smoke/base_cs/commonsense_summary.json")
     s_dir = run_dir(R.out, "graft_s", mid["graft_s"], AUX_MAIN, 0) + "_smoke"

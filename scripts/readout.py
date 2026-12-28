@@ -7,11 +7,12 @@ clusters. A diverged run is excluded from every lr choice (never selected) and s
 
 Run grid (seed 0 unless said otherwise; every run of every arm is evaluated on GSM8K and the five commonsense tasks):
   A = adamw, B = muon (RMS-matched Muon, Moonlight 0.2 RMS): matrix lr over the frozen 5-level GATE_GRID at AUX_MAIN, then the
-  auxiliary-group lr over AUX_GRID at the arm's DEV-best matrix lr. Graft arms (C graft_c, D graft_d, E graft_e, S graft_s) at
-  AUX_MAIN (cycle 3): the factor-2 lattice through the scale arm's DEV-best b_s (A for C, E, S; B for D) spanning
+  auxiliary-group lr over AUX_GRID at the arm's DEV-best matrix lr. Graft arms (C graft_c, D graft_d, E graft_e) at
+  AUX_MAIN (cycle 3): the factor-2 lattice through the scale arm's DEV-best b_s (A for C, E; B for D) spanning
   min(b_A, b_B)/2 .. max(b_A, b_B)*2, so it always holds b_s/2, b_s, 2 b_s and covers both optimizers' optima. Any DEV-best at a
   grid edge adds one level beyond that edge, once; a grid on which every run diverged adds one level below its low edge, once,
   and an arm with no non-diverged run after that has no DEV-best (counted as an unfinished search, never a crash).
+  Arm S (graft_s) is not in Stage 1b since cycle 5 (prereg section 6); only the smoke runs it.
 
   gate  (Stage 1a, sv0 G2 StartCheck). Two readings, seeds 0-2, both must pass:
           equal_aux : A and B at their DEV-best matrix lr, both at AUX_MAIN               (sv0 G2: one frozen aux lr)
@@ -42,7 +43,7 @@ Run grid (seed 0 unless said otherwise; every run of every arm is evaluated on G
         the gate's seed count), else 5 flagged underpowered. Phase 2 and `full` recompute it from gate.json (an older gate.json's
         `seeds_for_full` field is superseded).
   full  (Stage 1b). Every arm at AUX_MAIN and its DEV-best matrix lr; cells A_tuned, B_tuned of the gate when they differ.
-          f_C = (C-B)/(A-B)  f_E = (E-B)/(A-B)  a_CE = (C-E)/(A-B)  r_D = (A-D)/(A-B)  f_S = (S-B)/(A-B)
+          f_C = (C-B)/(A-B)  f_E = (E-B)/(A-B)  a_CE = (C-E)/(A-B)  r_D = (A-D)/(A-B)
           f_C_tuned = (C_at_B_tuned_aux - B_tuned)/(A_tuned - B_tuned)
         Intervals (cycle 3, the gate's variance model; the 3-seed percentile bootstrap undercovers): every reading is a linear
         combination Z of cell scores (points), per seed and per TEST cluster (GSM8K) or per commonsense item (forgetting);
@@ -50,9 +51,9 @@ Run grid (seed 0 unless said otherwise; every run of every arm is evaluated on G
         / N (forgetting: sum over the five tasks of (1/5)^2 var of per-item Z / N_t), df by Welch-Satterthwaite. A ratio
         num/den has the Fieller-type set {tau : |Z(num - tau den)| <= its t half-width} on the tau grid [-3, 4] (hull reported);
         a set touching the grid edge is unbounded (null).
-        Arm groups: primary {A, B, C, D}; allocation {E}; descriptive {S}; tuned {A_tuned, B_tuned, C_at_B_tuned_aux}. A diverged selected run, a
+        Arm groups: primary {A, B, C, D}; allocation {E}; tuned {A_tuned, B_tuned, C_at_B_tuned_aux}. A diverged selected run, a
         DEV-best at a grid edge or a strict parse rate < 0.95 voids only the readings of its own group (primary: the verdict is
-        inconclusive; E: the allocation sub-verdict is unavailable; S: f_S is not reported; tuned: see below).
+        inconclusive; E: the allocation sub-verdict is unavailable; tuned: see below).
         Primary verdict on GSM8K TEST:
           magnitude_supported        : f_C >= 0.7, lo(f_C) > 0.4, r_D >= 0.5, lo(r_D) > 0.2
           magnitude_refuted_geometry : f_C <= 0.3, hi(f_C) < 0.6, r_D <= 0.3, hi(r_D) < 0.6    (H0: C ~ B and D ~ A)
@@ -66,7 +67,7 @@ Run grid (seed 0 unless said otherwise; every run of every arm is evaluated on G
           per_matrix_norms    : a_CE >= 0.3 and lo(a_CE) > 0   (AdamW's per-matrix norms, static ratios and their time course,
                                                               beat one aggregate AdamW-norm scalar per step)
           aggregate_magnitude : f_E >= 0.7, lo(f_E) > 0.4 and hi(a_CE) < 0.3
-          otherwise mixed.  f_S (static multipliers) is descriptive only.
+          otherwise mixed.
         Forgetting (secondary): F = base avg acc_norm - arm avg acc_norm (ARC-c, ARC-e, HellaSwag, OBQA, PIQA). Read only when
         F_B - F_A >= MIN_FORGET_GAP with CI low > 0; same bands on f_C and r_D computed on F.
         Sensitivity (flexible extraction, GSM8K questions only, seeds after 0 only; seed 0 also chose the lrs): a supported
@@ -104,8 +105,8 @@ DEV_N = 400
 AUX_MAIN = 1e-5
 AUX_GRID = [3e-6, 1e-5, 3e-5, 1e-4]
 GATE_GRID = {"adamw": [5e-6, 1e-5, 2e-5, 4e-5, 8e-5], "muon": [1.25e-5, 2.5e-5, 5e-5, 1e-4, 2e-4]}
-SCALE_ARM = {"graft_c": "adamw", "graft_e": "adamw", "graft_s": "adamw", "graft_d": "muon"}
-FULL_ARMS = ["adamw", "muon", "graft_c", "graft_d", "graft_e", "graft_s"]
+SCALE_ARM = {"graft_c": "adamw", "graft_e": "adamw", "graft_d": "muon"}
+FULL_ARMS = ["adamw", "muon", "graft_c", "graft_d", "graft_e"]
 TASKS = ["arc_challenge", "arc_easy", "hellaswag", "openbookqa", "piqa"]
 MIN_GAP = 2.0
 MIN_FORGET_GAP = 1.0
@@ -513,13 +514,12 @@ def phase2_size(out):
 
 PRIMARY = ("adamw", "muon", "graft_c", "graft_d")
 GROUP = {"adamw": "primary", "muon": "primary", "graft_c": "primary", "graft_d": "primary", "graft_e": "allocation",
-         "graft_s": "descriptive", "A_tuned": "tuned", "B_tuned": "tuned", "C_at_B_tuned_aux": "tuned"}
+         "A_tuned": "tuned", "B_tuned": "tuned", "C_at_B_tuned_aux": "tuned"}
 READINGS = {  # name: (ruler, numerator weights, denominator weights or None for a plain difference)
     "f_C": ("gsm", {"graft_c": 1, "muon": -1}, {"adamw": 1, "muon": -1}),
     "r_D": ("gsm", {"adamw": 1, "graft_d": -1}, {"adamw": 1, "muon": -1}),
     "f_E": ("gsm", {"graft_e": 1, "muon": -1}, {"adamw": 1, "muon": -1}),
     "a_CE": ("gsm", {"graft_c": 1, "graft_e": -1}, {"adamw": 1, "muon": -1}),
-    "f_S": ("gsm", {"graft_s": 1, "muon": -1}, {"adamw": 1, "muon": -1}),
     "gap": ("gsm", {"adamw": 1, "muon": -1}, None),
     "f_C_tuned": ("gsm", {"C_at_B_tuned_aux": 1, "B_tuned": -1}, {"A_tuned": 1, "B_tuned": -1}),
     "gap_tuned": ("gsm", {"A_tuned": 1, "B_tuned": -1}, None),
@@ -540,7 +540,7 @@ def full(out, seeds):
         cells["A_tuned"], cells["B_tuned"] = tuple(g["cells"]["A_tuned"]), tuple(g["cells"]["B_tuned"])
         if picks["graft_c"][0] is not None:
             cells["C_at_B_tuned_aux"] = c_tuned_cell(g, picks["graft_c"][0])
-    void = {grp: [] for grp in ("primary", "allocation", "descriptive", "tuned")}
+    void = {grp: [] for grp in ("primary", "allocation", "tuned")}
     for arm in FULL_ARMS:
         if picks[arm][2]:
             void[GROUP[arm]].append(f"{arm}: DEV-best at a grid edge or no non-diverged run")
