@@ -338,7 +338,7 @@ def mark_diverged(job):
 def train_job(R, arm, lr, aux, seed, smoke):
     d = run_dir(R.out, arm, lr, aux, seed) + ("_smoke" if smoke else "")
     train = PY + [f"{HERE}/train.py", "--base", R.a.base, "--arm", arm, "--lr", f"{lr:g}", "--aux_lr", f"{aux:g}", "--seed", str(seed),
-                  "--data", R.a.data, "--out", d]
+                  "--matrix_wd", "0", "--data", R.a.data, "--out", d]  # Stage 1: no matrix weight decay (explicit since stage2-dev)
     if smoke:
         segs = [[train + ["--max_steps", str(SMOKE_STEPS[arm]), "--smoke"], f"{d}/smoke_report.json"]]
     else:
@@ -382,7 +382,7 @@ def stage_smoke(R):
     jobs = [train_job(R, arm, mid[arm], AUX_MAIN, 0, smoke=True) for arm in ARMS]  # all six arms, S included (prereg section 8)
     hz = run_dir(R.out, "adamw", mid["adamw"], AUX_MAIN, 0) + "_horizon_smoke"  # sv0 R1: a job's whole horizon on the run dir
     hz_train = PY + [f"{HERE}/train.py", "--base", R.a.base, "--arm", "adamw", "--lr", f"{mid['adamw']:g}", "--aux_lr", f"{AUX_MAIN:g}",
-                     "--seed", "0", "--data", R.a.data, "--out", hz, "--max_steps", "20"]
+                     "--seed", "0", "--matrix_wd", "0", "--data", R.a.data, "--out", hz, "--max_steps", "20"]
     hz_segs = [[hz_train, f"{hz}/train_summary.json"],
                [PY + [f"{HERE}/eval_gsm8k.py", f"{hz}/model", f"{hz}/gsm8k", "--limit", "2"], f"{hz}/gsm8k/gsm8k_summary.json"],
                [PY + [f"{HERE}/eval_commonsense.py", f"{hz}/model", f"{hz}/cs", "--limit", "5"], f"{hz}/cs/commonsense_summary.json"],

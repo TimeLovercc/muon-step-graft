@@ -2,10 +2,11 @@
 
 fp32 master weights, bf16 autocast, no gradient checkpointing, global batch 32 (8 micro-batches of 4), 1 epoch = 3125 steps,
 warmup 3% then cosine to 0 (Can Muon App. E.2). Aux params (embedding / LM head, norms, biases): AdamW at the frozen --aux_lr,
-betas (0.9, 0.999), eps 1e-8, wd 0, identical in all arms of a comparison. Within each optimizer step the 32 examples are sorted by length before splitting into
+betas (0.9, 0.999), eps 1e-8, wd 0, identical in all arms of a comparison. Matrix weight decay --matrix_wd is required (decoupled,
+optim_graft.py): 0 in Stage 1, 0.1 in Stage 2's wd cells. Within each optimizer step the 32 examples are sorted by length before splitting into
 micro-batches (same examples per step, less padding); the loss is the token mean over the whole global batch.
 
-python -I train.py --base qwen2.5-1.5b --arm adamw --lr 2e-5 --aux_lr 1e-5 --seed 0 --data <train.jsonl> --out <run_dir> [--max_steps 20 --smoke]
+python -I train.py --base qwen2.5-1.5b --arm adamw --lr 2e-5 --aux_lr 1e-5 --matrix_wd 0 --seed 0 --data <train.jsonl> --out <run_dir> [--max_steps 20 --smoke]
 """
 import time
 
@@ -22,7 +23,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bases import BASES  # noqa: E402
-from optim_graft import ARMS, CALIB_STEPS, GraftOptimizer, split_params  # noqa: E402
+from optim_graft import ALL_ARMS, STATIC_ARMS, GraftOptimizer, calib_window, split_params  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GLOBAL_BATCH = 32
@@ -37,9 +38,10 @@ PER_MATRIX_EVERY = 250
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--base", required=True, choices=list(BASES))
-ap.add_argument("--arm", required=True, choices=ARMS)
+ap.add_argument("--arm", required=True, choices=ALL_ARMS)
 ap.add_argument("--lr", required=True, type=float)
 ap.add_argument("--aux_lr", required=True, type=float)
+ap.add_argument("--matrix_wd", required=True, type=float)
 ap.add_argument("--seed", required=True, type=int)
 ap.add_argument("--data", required=True)
 ap.add_argument("--out", required=True)
@@ -93,7 +95,7 @@ def lr_mult(step):  # step is 1-based
 
 
 matrix, aux, names_m, names_a = split_params(model)
-opt = GraftOptimizer(matrix, aux, args.arm, args.lr, args.aux_lr, BETAS, EPS, MOMENTUM)
+opt = GraftOptimizer(matrix, aux, args.arm, args.lr, args.aux_lr, BETAS, EPS, MOMENTUM, args.matrix_wd)
 pid_to_name = {id(p): n for n, p in model.named_parameters()}
 start_snapshot = {n: p.detach().to("cpu", copy=True) for n, p in model.named_parameters()} if args.smoke else None
 
@@ -130,7 +132,7 @@ for step in range(1, total_steps + 1):
     loss_tokens_total += n_loss
     grad_norm = float(torch.nn.utils.get_total_norm([p.grad for p in model.parameters() if p.grad is not None]))
     if not (math.isfinite(step_loss) and math.isfinite(grad_norm)):  # registered: a diverged run is never selected and scores nothing
-        json.dump({"code_sha": CODE_SHA, "data_sha": DATA_SHA, "arm": args.arm, "lr": args.lr, "aux_lr": args.aux_lr, "seed": args.seed, "diverged_at_step": step,
+        json.dump({"code_sha": CODE_SHA, "data_sha": DATA_SHA, "arm": args.arm, "lr": args.lr, "aux_lr": args.aux_lr, "matrix_wd": args.matrix_wd, "seed": args.seed, "diverged_at_step": step,
                    "loss_sum": step_loss, "grad_norm": grad_norm}, open(os.path.join(args.out, "diverged.json"), "w"))
         sys.exit(5)
     opt.record_per_matrix = step % PER_MATRIX_EVERY == 0 or step == 1
@@ -149,12 +151,12 @@ for step in range(1, total_steps + 1):
             rec["graft_global_scale"] = st["graft_global_scale"]
         log.write(json.dumps(rec) + "\n")
         log.flush()
-    if "static_mult" in st:  # arm S: the frozen per-matrix multipliers, written once at step CALIB_STEPS
-        assert step == CALIB_STEPS, step
+    if "static_mult" in st:  # arms S, S2: the frozen per-matrix multipliers, written once at the last calibration step
+        assert step == calib_window(args.arm)[1], (args.arm, step)
         json.dump(dict(zip(names_m, st["static_mult"])), open(os.path.join(args.out, "static_mult.json"), "w"), indent=1)
 
 summary = {"base": args.base, "model": MODEL, "model_rev": MODEL_REV, "code_sha": CODE_SHA, "data_sha": DATA_SHA, "arm": args.arm, "lr": args.lr,
-           "aux_lr": args.aux_lr, "seed": args.seed, "steps": total_steps, "loss_tokens": loss_tokens_total,
+           "aux_lr": args.aux_lr, "matrix_wd": args.matrix_wd, "seed": args.seed, "steps": total_steps, "loss_tokens": loss_tokens_total,
            "seq_tokens": seq_tokens_total, "wall_s": time.time() - t0, "max_mem_reserved_mib": torch.cuda.max_memory_reserved() / 2**20,
            "n_matrix_params": len(matrix), "n_aux_params": len(aux), "aux_names_sample": names_a[:6]}
 
@@ -167,9 +169,9 @@ if args.smoke:
     summary["params_not_moved"] = [n for n, v in moved.items() if v == 0.0]
     last = [json.loads(line) for line in open(os.path.join(args.out, "train_log.jsonl"))][-1]
     mech_ok = True
-    if args.arm in ("graft_c", "graft_d", "graft_e"):  # graft_e: relerr of the aggregate norm; its cos is 1 by construction
-        mech_ok = last["graft_norm_relerr_max"] < 1e-3 and last["graft_cos_min"] > 0.999
-    if args.arm == "graft_s":  # the smoke runs past CALIB_STEPS: the multipliers were frozen and the AdamW moments freed
+    if args.arm in ("graft_c", "graft_d", "graft_e", "graft_c_ema", "graft_d_nest", "muon_wnorm"):  # graft_e: relerr of the
+        mech_ok = last["graft_norm_relerr_max"] < 1e-3 and last["graft_cos_min"] > 0.999  # aggregate norm; its cos is 1 by construction
+    if args.arm in STATIC_ARMS:  # the smoke runs past the calibration window: multipliers frozen, AdamW moments freed
         mech_ok = os.path.exists(os.path.join(args.out, "static_mult.json")) and "exp_avg" not in opt.state[matrix[0]]
     summary["mechanism_ok"] = mech_ok
     summary["smoke_pass"] = mech_ok and not summary["params_not_moved"] and summary["max_mem_reserved_mib"] < 88000

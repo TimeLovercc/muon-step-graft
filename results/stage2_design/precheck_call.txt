@@ -1,0 +1,32 @@
+Stage 2 design CPU precheck (scripts/precheck.py steps 1-5), run on mmc, CPU only, 2026-12-27 21:03 EST, by a bounded worker of ar-02f22669.
+Tree: TimeLovercc/stage2-dev on top of 6112883 (file sha256 of optim_graft.py, train.py, precheck.py in precheck_report.json "file_sha").
+The data paths are symlinks in a scratch directory so the report is not written into the Stage 1 data dir
+(/home/zzg5107/muon_step_graft_work/olmo2-1b/data/precheck_report.json is untouched).
+
+cd /home/zzg5107/orca/workspaces/muon_step_graft/stage2-dev
+unset VIRTUAL_ENV
+export UV_PROJECT_ENVIRONMENT=/home/zzg5107/muon_step_graft_work/venv UV_CACHE_DIR=/home/zzg5107/muon_step_graft_work/uv_cache UV_OFFLINE=1 \
+  HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 VLLM_NO_USAGE_STATS=1 TOKENIZERS_PARALLELISM=false \
+  OMP_NUM_THREADS=8 MKL_NUM_THREADS=8
+CUDA_VISIBLE_DEVICES="" uv run --locked python -I scripts/precheck.py olmo2-1b <scratch>/train.jsonl <scratch>/MetaMathQA-395K.json
+  (<scratch>/train.jsonl -> /home/zzg5107/muon_step_graft_work/olmo2-1b/data/train.jsonl,
+   <scratch>/MetaMathQA-395K.json -> /home/zzg5107/muon_step_graft_work/olmo2-1b/data/MetaMathQA-395K.json)
+exit 0
+
+Summary of precheck_report.json:
+- step1, step2: identical to results/stage0/precheck_report.json (Stage 1 env, data and ruler counts).
+- step3: all 10 arms (6 Stage 1 + graft_s2, muon_wnorm, graft_c_ema, graft_d_nest) move every trained tensor (min frac changed >= 0.9964);
+  graft relerr <= 3.8e-6, cos >= 0.999995; aux update identical across all 10 arms.
+- step4 (independent re-implementation, 4 steps, square/tall/wide): max relative error per arm, matrix_wd 0:
+  adamw 9.4e-9, muon 9.4e-9, graft_c 1.2e-8, graft_d 2.7e-8, graft_e 9.9e-9, graft_s 9.7e-9,
+  graft_s2 1.1e-8, muon_wnorm 1.4e-8, graft_c_ema 9.8e-9, graft_d_nest 2.9e-8 (threshold 1e-5);
+  S (window 2-3) and S2 (window 1-2) froze multipliers and freed their AdamW moments.
+- step4_wd0.1: adamw 1.1e-8, muon 1.1e-8, graft_c 1.5e-8 against the decayed reference; against the reference without decay
+  the error is >= 1.0e-3 from step 1 (the check discriminates).
+- step5: the six Stage 1 arms of this code (matrix_wd 0) vs the Stage 1 frozen optim_graft.py (git 6112883, sha256 4486f1b1...):
+  parameters after every step and logged statistics equal (torch.equal / ==) on the fixed gradients (4 steps) and on 3 steps of
+  the shrunken real-config OLMo-2 model: bit-identical.
+Note: step 4's reference now writes Adam's first moment as add(alpha) (the implementation's rounding). The first run, with
+b1*m + (1-b1)*g, failed for graft_c_ema at step 3 (1.6e-4): one bf16 input element of NS5 flipped from a 1-ulp fp32 difference
+and the NS5 output moved by 2.7 %. That is rounding amplified by the bf16 Newton-Schulz, not a rule difference; the step-4 errors
+of the Stage 1 arms changed only at the 1e-9 level (stage0: adamw 1.0e-8, graft_d 2.7e-8).

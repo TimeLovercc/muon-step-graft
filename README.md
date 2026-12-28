@@ -19,6 +19,9 @@ If grafting recovers the gap (and mirror grafting inherits it), Stage 2 tests wh
 - `BRIEF.md`: scientific brief, prior-art table, reviewer pre-emption checklist, governance rules.
 - `prereg/stage1_prereg.md`: Stage 1 preregistration (arms A-E and S, ruler, gate, verdict rules, compute, governance);
   `prereg/frozen_manifest.json` (written by `bash/run_stage1.sh --freeze`) fixes the code every GPU stage may run.
+- `prereg/stage2_prereg.md` (branch `TimeLovercc/stage2-dev`, draft, not frozen): Stage 2 paths keyed to Stage 1's labels, the new
+  arms S2, W2, C', D' and matrix weight decay (`train.py --matrix_wd`, required, 0 in Stage 1); CPU evidence in
+  `results/stage2_design/` (precheck steps 4-5: new arms vs reference, Stage 1 arms bit-identical to 6112883).
 - `scripts/`: production code. `optim_graft.py` (six update rules), `train.py` (one arm / lr / aux lr / seed), `bases.py` (frozen
   base table), `eval_gsm8k.py` (GSM8K test + 7 GSM-Plus perturbations per question, cluster-tagged), `eval_commonsense.py`
   (5 forgetting tasks), `drop_model.py` (deletes a run's model after both evals), `readout.py` (registered gate / full / pareto
