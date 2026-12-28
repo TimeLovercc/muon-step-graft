@@ -28,7 +28,7 @@ python -I queue_runner.py <smoke|stageA|phase1|phase2|readout|full|sweep|guardte
 (for guardtest, --data is a JSON list of sleeper jobs written by guard_selftest.py)
 Exit codes: 0 done, 3 smoke failed or smoke over its 1.0 card-h budget, 4 cumulative cap reached, 5 job failed or over its
 own cap, 6 Stage-A gate failed, projection over cap or Stage A over min(6, 0.2 x cap) card-h, 7 registered gate failed on this
-base (the next base of the frozen list needs its own READY), 8 an assigned card's memory.used reached 88,000 MiB, 9 stopped by STOP file,
+base (the next base of the frozen list needs its own READY) or, in phase 2, C or D left at a grid edge before any seed run, 8 an assigned card's memory.used reached 88,000 MiB, 9 stopped by STOP file,
 10 runner exception or signal, 12 a process survived SIGKILL or one of ours still held a card after its job ended.
 """
 import argparse
@@ -50,8 +50,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from proctree import MARKER, SHIM_POLL_S, job_procs, kill_all, marked_procs, pid_is_marked, session_procs  # noqa: E402
 from optim_graft import CALIB_STEPS  # noqa: E402
-from readout import (AUX_MAIN, FULL_ARMS, SCALE_ARM, auxgrid, best_aux, best_lr, best_tuned_lr, gate_doomed, grid,  # noqa: E402
-                     run_dir, tuned_grid)
+from readout import (AUX_MAIN, FULL_ARMS, SCALE_ARM, auxgrid, best_aux, best_lr, best_tuned_lr, gate_doomed,  # noqa: E402
+                     gate_seed_plan, grid, run_dir, tuned_grid)
 
 PY = [sys.executable, "-I"]
 TRAIN_CAP_H, EVAL_CAP_H = 3.0, 1.0
@@ -503,19 +503,33 @@ def phase1(R):
 
 
 def phase2(R):
+    """Graft-arm sweeps (seed 0), then seeds 1..n-1 for every arm whose search finished inside its grid and for the gate's
+    tuned cells when they differ from its equal-aux cells (cycle 3). If C or D ends its search at a grid edge (or with no
+    non-diverged run), the primary verdict can only be inconclusive: exit 7 before any seed run (registered early stop)."""
     R.begin("phase2", None)
     g = jsonf(f"{R.out}/gate.json")
     assert g["pass"]
     restore_est(R)
-    n = g["equal_aux"]["seeds_for_full"]["n_seeds"]
+    plan = gate_seed_plan(g)
+    n = plan["n_seeds"]
     settle(R, lambda: [(arm, lr, AUX_MAIN, 0) for arm in SCALE_ARM for lr in grid(R.out, arm)])
-    settle(R, lambda: [(arm, best_lr(R.out, arm)[0], AUX_MAIN, s) for arm in FULL_ARMS for s in range(1, n)])
+    complete = {arm: not best_lr(R.out, arm)[2] for arm in SCALE_ARM}
+    cells = [tuple(g["cells"][k]) for k in ("A_eq", "B_eq", "A_tuned", "B_tuned")]
+    tuned = [c for c in cells[2:] if c not in cells[:2]]
+    json.dump({**plan, "graft_search_complete": complete, "tuned_cells_trained": tuned}, open(f"{R.out}/phase2_plan.json", "w"),
+              indent=1)
+    if not (complete["graft_c"] and complete["graft_d"]):
+        R.event("SEARCH_INCOMPLETE_PHASE2: C or D DEV-best at a grid edge after its extension", complete=complete)
+        raise Halt(7, "SEARCH_INCOMPLETE_PHASE2: the primary verdict cannot be decisive on this base; no seed runs; report to sv0")
+    arms = [a for a in FULL_ARMS if a not in SCALE_ARM or complete[a]]
+    settle(R, lambda: [(arm, best_lr(R.out, arm)[0], AUX_MAIN, s) for arm in arms for s in range(1, n)] +
+           [(arm, lr, aux, s) for arm, lr, aux in tuned for s in range(1, n)])
     readout(R)
 
 
 def readout(R):
     R.begin("readout", None)
-    n = jsonf(f"{R.out}/gate.json")["equal_aux"]["seeds_for_full"]["n_seeds"]
+    n = gate_seed_plan(jsonf(f"{R.out}/gate.json"))["n_seeds"]
     seeds = ",".join(str(s) for s in range(n))
     rc = subprocess.run(PY + [f"{HERE}/readout.py", R.out, "full", "--seeds", seeds], stdout=subprocess.DEVNULL).returncode
     rc_p = subprocess.run(PY + [f"{HERE}/readout.py", R.out, "pareto"], stdout=subprocess.DEVNULL).returncode

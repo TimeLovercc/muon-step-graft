@@ -48,15 +48,20 @@ every 250 steps; S logs the same during calibration and afterwards the applied n
 exist), plus its frozen multipliers m_l (`static_mult.json`).
 
 Decomposition of update rules. E differs from B only in the magnitude rule (one AdamW-derived scalar per step instead of
-Moonlight's constant RMS); C differs from E only in how that magnitude is allocated across matrices; S differs from C only in
-freezing the allocation after step 100. Each arm still chooses its own lr on DEV and computes its norms on its own gradient
+Moonlight's constant RMS); C differs from E only in how that magnitude is allocated across matrices; S differs from C in
+freezing after step 100 both the per-matrix ratios and their time course (its per-matrix step is then constant up to lr_t,
+with no AdamW-derived temporal factor), and its calibration window (steps 51-100) lies inside the 94-step warmup with
+young second moments; S is therefore descriptive only, and a static-vs-dynamic split of the per-matrix effect, with
+calibration after warmup, is a Stage 2 question (cycle 3). Each arm still chooses its own lr on DEV and computes its norms on its own gradient
 history, so these are differences between update rules at each rule's best lr, not single-variable differences between realized
 trajectories. The seed-0 sweeps also give C, E and S at identical lr values (shared AdamW-scale grid), reported descriptively.
 
 - H1 (magnitude): the residual gap is carried by update magnitude. Prediction: f_C = (C-B)/(A-B) >= 0.7 and the mirror D keeps
   at least half of B's deficit, r_D = (A-D)/(A-B) >= 0.5.
-  - H1-allocation (the per-matrix claim): a_CE = (C-E)/(A-B) >= 0.3. If instead E alone recovers (f_E >= 0.7, a_CE < 0.3), the
-    magnitude effect is aggregate/temporal, not per-matrix, and the per-matrix claim is refuted.
+  - H1-allocation (the per-matrix claim): a_CE = (C-E)/(A-B) >= 0.3, read as "AdamW's per-matrix norms (their static ratios
+    and their time course together) beat one aggregate AdamW-norm scalar per step" (label per_matrix_norms). If instead E
+    alone recovers (f_E >= 0.7, a_CE < 0.3), the magnitude effect is aggregate/temporal, not per-matrix, and the per-matrix
+    claim is refuted.
 - H0 (geometry): orthogonalized vs coordinatewise direction carries the gap. Prediction: C ~ B (f_C <= 0.3) and D ~ A (r_D <= 0.3).
 
 "Direction" here includes each optimizer's momentum rule (Adam EMA b1 0.9 vs Muon 0.95 Nesterov); a geometry verdict is about the
@@ -171,19 +176,42 @@ al. on a second family) is reported to sv0 and the user, and the next base needs
 
 ## 6. Stage 1b: 2x2 plus controls (only after PASS)
 
-- C, E, S use AdamW-scale lrs, D Muon-scale: 3 levels {b/2, b, 2b} around the scale arm's DEV-best b, seed 0, aux 1e-5; one
-  registered edge extension. Then seeds 1..n-1 for all six arms at their DEV-best lr (A and B reuse seeds 0-2).
-- Ratios use bootstrap-inverted (Fieller-type) intervals: tau is inside iff 0 lies within the 2.5-97.5 percentiles of
-  (num - tau den) over the paired draws; an interval reaching the tau grid edge [-3, 4] is unbounded; no draw is discarded.
+Revised in cycle 3 (2026-12-27, before any GPU number; agy critique `tasks/critiques/c3_agy.md`), applied at the re-freeze
+after phase 1 and before the round-2 READY; phase 1 runs unchanged on 1220ec4 (code_sha and eval shas unchanged, so every
+phase-1 run stays valid).
+
+- lr grids: C, E, S on the factor-2 lattice through A's DEV-best b_A, D through B's b_B, each spanning min(b_A, b_B)/2 ..
+  max(b_A, b_B)*2 (always b/2, b, 2b; e.g. b_A 2e-5, b_B 5e-5 gives C 1e-5..8e-5 and D 1.25e-5..1e-4, 4 levels each), seed 0,
+  aux 1e-5; one registered edge extension; a grid where every run diverged gets one level below its low edge, and an arm with
+  no non-diverged run after that has no DEV-best (an unfinished search).
+- Early stop (registered): after the seed-0 sweeps, if C or D has its DEV-best at a grid edge (or no DEV-best), the primary
+  verdict can only be inconclusive; phase 2 exits 7 before any seed run. E or S at an edge only drops that arm's seeds and its
+  own readings.
+- Seeds: n from the seed plan (readout.py `seed_plan`: t(0.975, df_n) with the seed term scaled by n_gate/n and the fixed
+  cluster term unscaled, replacing the 1.96 projection), n in {3, 5}; seeds 1..n-1 for every arm whose search finished, at
+  its DEV-best lr (A and B reuse the gate's seeds), and for the gate's tuned cells A_tuned, B_tuned when they differ from its
+  equal-aux cells.
+- Intervals: the gate's variance model for every reading (cycle 2 showed the 3-seed percentile bootstrap undercovers): a
+  reading is a linear combination Z of cell scores per seed and per TEST cluster (GSM8K) or per commonsense item
+  (forgetting); CI = Z +- t(0.975, df) sqrt(v_seed + v_unit), df by Welch-Satterthwaite; a ratio num/den has the
+  Fieller-type set {tau : |Z(num - tau den)| <= its t half-width} on the tau grid [-3, 4]; a set reaching the grid edge is
+  unbounded. Synthetic coverage check: `results/stage1b_design/coverage_sim.txt`.
+- Arm groups: primary {A, B, C, D}, allocation {E}, descriptive {S}, tuned {A_tuned, B_tuned}. A diverged selected run, a
+  DEV-best at a grid edge or strict parse < 0.95 voids only its own group's readings (primary: inconclusive; E: allocation
+  sub-verdict unavailable; S: f_S not reported).
 - Primary verdict (TEST, strict, cluster scores):
   - magnitude_supported: f_C >= 0.7, lo(f_C) > 0.4, r_D >= 0.5, lo(r_D) > 0.2
   - magnitude_refuted_geometry: f_C <= 0.3, hi(f_C) < 0.6, r_D <= 0.3, hi(r_D) < 0.6
   - otherwise inconclusive (shares reported).
-- Allocation sub-verdict (only with magnitude_supported): per_matrix_allocation if a_CE >= 0.3 and lo(a_CE) > 0;
-  aggregate_magnitude if f_E >= 0.7, lo(f_E) > 0.4 and hi(a_CE) < 0.3; else mixed. f_S reported (static vs dynamic), no verdict.
+- Tuned-aux check (Bagai et al.): when the gate's tuned cells differ from its equal-aux cells, magnitude_supported also needs
+  f_C_tuned = (C - B_tuned)/(A_tuned - B_tuned) >= 0.5 with lo > 0 (C, not aux-tuned, beats B at its own tuned aux lr);
+  otherwise the verdict is magnitude_supported_equal_aux_only. For a refuted verdict f_C_tuned is reported only.
+- Norm-allocation sub-verdict (with either supported form, E usable): per_matrix_norms if a_CE >= 0.3 and lo(a_CE) > 0;
+  aggregate_magnitude if f_E >= 0.7, lo(f_E) > 0.4 and hi(a_CE) < 0.3; else mixed. f_S reported (descriptive), no verdict.
 - Forgetting (secondary): read only if F_B - F_A >= 1.0 point with CI low > 0; same bands on f_C and r_D computed on F.
-- A decisive verdict becomes inconclusive if: a DEV-best lr is still at a grid edge; strict parse rate < 0.95 on any selected run;
-  or a sensitivity f_C (flexible extraction, GSM8K-only, seeds after 0) is below 0.4 for supported / above 0.6 for refuted.
+- Sensitivity (seed 0 also chose the lrs; flexible extraction; GSM8K questions only; seeds after 0 only): supported needs
+  f_C >= 0.4 and r_D >= 0.2 in all three, refuted f_C <= 0.6 and r_D <= 0.6, else inconclusive; per_matrix_norms needs
+  a_CE > 0 and aggregate_magnitude f_E >= 0.4 in all three, else the sub-verdict is inconclusive.
 - Descriptive: seed-0 Pareto set (TEST accuracy vs forgetting) of every lr of every arm; per-matrix norm-ratio profiles.
 
 Freeze: `prereg/frozen_manifest.json` holds the sha256 of every `scripts/*.py`, the launcher, `uv.lock` and the training data, and
@@ -203,8 +231,10 @@ Measured nothing yet. Estimate for olmo2-1b on RTX PRO 6000 Blackwell: ~0.75 car
   (26 runs on the path without extensions; extensions add at most 6 sweep runs and 8 seed runs). Hard ledger cap `CAP=40`
   card-h cumulative in `bash/run_stage1.sh` (sv0 G6: first round <= 30-40); Stage A's projection gate stops before phase 1 if
   measured job time x 26 + spent would pass the cap, and the ledger cap stops any extension that would.
-- Round 2 (separate READY after the gate): phase 2, 12-16 sweep runs + 6(n-1) seed runs, about 20 card-h at n = 3 and 32 at
-  n = 5; the cap is raised only with that READY.
+- Round 2 (separate READY after the gate): phase 2, 16-20 sweep runs (4-5 levels per graft arm, plus extensions) + 6(n-1)
+  seed runs + 2(n - n_gate) tuned-cell runs when the tuned cells differ: about 23 card-h at n = 3 and 41 at n = 5 (0.95
+  card-h per run); the cap is raised only with that READY, and an early stop (C or D at a grid edge) ends it after the
+  sweeps.
 - Launcher (sv0 C1-C3): refuses to start between 04:20 and 07:05 New York; runs the runner under `setsid timeout` ending at
   the next 04:42 New York (or 34 h if sooner) with KILL 60 s later, printing the wall in a START line; checks that the runner
   leads its own process group before installing its signal trap (else kills it, exit 13); on any end it gives the group TERM,

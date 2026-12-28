@@ -8,7 +8,10 @@ clusters. A diverged run is excluded from every lr choice (never selected) and s
 Run grid (seed 0 unless said otherwise; every run of every arm is evaluated on GSM8K and the five commonsense tasks):
   A = adamw, B = muon (RMS-matched Muon, Moonlight 0.2 RMS): matrix lr over the frozen 5-level GATE_GRID at AUX_MAIN, then the
   auxiliary-group lr over AUX_GRID at the arm's DEV-best matrix lr. Graft arms (C graft_c, D graft_d, E graft_e, S graft_s) at
-  AUX_MAIN: 3 matrix lrs around the scale arm's DEV-best lr. Any DEV-best at a grid edge adds one level beyond that edge, once.
+  AUX_MAIN (cycle 3): the factor-2 lattice through the scale arm's DEV-best b_s (A for C, E, S; B for D) spanning
+  min(b_A, b_B)/2 .. max(b_A, b_B)*2, so it always holds b_s/2, b_s, 2 b_s and covers both optimizers' optima. Any DEV-best at a
+  grid edge adds one level beyond that edge, once; a grid on which every run diverged adds one level below its low edge, once,
+  and an arm with no non-diverged run after that has no DEV-best (counted as an unfinished search, never a crash).
 
   gate  (Stage 1a, sv0 G2 StartCheck). Two readings, seeds 0-2, both must pass:
           equal_aux : A and B at their DEV-best matrix lr, both at AUX_MAIN               (sv0 G2: one frozen aux lr)
@@ -24,32 +27,48 @@ Run grid (seed 0 unless said otherwise; every run of every arm is evaluated on G
         extension_needed (registered, once): gate not passed with seeds 0-2, no edge, neither reading reversed or no_gap, and
         every reading that is not pass has a positive gap point estimate (sv0 C4) -> seeds 3, 4 at all four cells, then
         `gate --seeds 0,1,2,3,4` is final.
-        cause (sv0 W3): PASS; SEARCH_INCOMPLETE (grid edge after extension, or a diverged selected run; named); TUNED_AUX_ONLY_FAIL
-        (equal_aux passes, tuned_aux does not); REVERSED; NO_GAP; UNDERPOWERED_NONPOSITIVE_GAP (underpowered with gap <= 0, no
-        extension); EXTENSION_PENDING; UNDERPOWERED_AFTER_EXTENSION. Only NO_GAP and REVERSED mean "no gap on this base".
+        cause (sv0 W3): PASS; SEARCH_INCOMPLETE (grid edge after extension, or a diverged selected run; named); REVERSED; NO_GAP;
+        EXTENSION_PENDING (checked before TUNED_AUX_ONLY_FAIL since cycle 3, sv0 R2); TUNED_AUX_ONLY_FAIL (equal_aux passes,
+        tuned_aux does not, no extension pending); UNDERPOWERED_NONPOSITIVE_GAP (underpowered with gap <= 0, no extension);
+        UNDERPOWERED_AFTER_EXTENSION. Only NO_GAP and REVERSED mean "no gap on this base".
         Nominal 95%: sv0's simulation at n = 3, N = 919 gives coverage 0.92-0.996 and a null pass rate per reading <= ~5%
         including the extension; it is not an exact 95% CI.
         dev_lr_stability: share of 1,000 DEV-cluster resamples that pick the same matrix lr (descriptive).
-        seeds_for_full: from the equal_aux variance terms only (no graft run exists yet), the projected half-width of a ratio
-        with numerator and denominator of this precision, at f = 0.8, for n = 3 and 5 seeds (SE scaled by sqrt(n_gate/n));
-        Stage 1b uses the smallest n with half-width <= 0.35 (at least the gate's seed count), else 5 flagged underpowered.
-  full  (Stage 1b). All arms at AUX_MAIN and DEV-best matrix lr.
+        seed_plan (cycle 3; replaces the 1.96-based projection, which also shrank the fixed cluster term): from the equal_aux
+        variance terms only (no graft run exists yet), the projected half-width of a ratio with numerator and denominator of
+        this precision at f = 0.8, t(0.975, df_n) sqrt(v_seed n_gate / n + v_clu) sqrt(1 + 0.8^2) / gap, df_n by
+        Welch-Satterthwaite with n - 1 and N - 1, for n = 3 and 5; Stage 1b uses the smallest n with half-width <= 0.35 (at least
+        the gate's seed count), else 5 flagged underpowered. Phase 2 and `full` recompute it from gate.json (an older gate.json's
+        `seeds_for_full` field is superseded).
+  full  (Stage 1b). Every arm at AUX_MAIN and its DEV-best matrix lr; cells A_tuned, B_tuned of the gate when they differ.
           f_C = (C-B)/(A-B)  f_E = (E-B)/(A-B)  a_CE = (C-E)/(A-B)  r_D = (A-D)/(A-B)  f_S = (S-B)/(A-B)
-        Intervals for ratios are bootstrap-inverted (Fieller-type): tau is in the 95% set iff 0 lies inside the 2.5-97.5
-        percentiles of (num - tau * den); an interval touching the tau grid edge is unbounded (null). No draw is discarded.
+          f_C_tuned = (C - B_tuned)/(A_tuned - B_tuned)
+        Intervals (cycle 3, the gate's variance model; the 3-seed percentile bootstrap undercovers): every reading is a linear
+        combination Z of cell scores (points), per seed and per TEST cluster (GSM8K) or per commonsense item (forgetting);
+        CI = Z +- t(0.975, df) sqrt(v_seed + v_unit), v_seed = var of per-seed Z / n, v_unit = var of seed-averaged per-cluster Z
+        / N (forgetting: sum over the five tasks of (1/5)^2 var of per-item Z / N_t), df by Welch-Satterthwaite. A ratio
+        num/den has the Fieller-type set {tau : |Z(num - tau den)| <= its t half-width} on the tau grid [-3, 4] (hull reported);
+        a set touching the grid edge is unbounded (null).
+        Arm groups: primary {A, B, C, D}; allocation {E}; descriptive {S}; tuned {A_tuned, B_tuned}. A diverged selected run, a
+        DEV-best at a grid edge or a strict parse rate < 0.95 voids only the readings of its own group (primary: the verdict is
+        inconclusive; E: the allocation sub-verdict is unavailable; S: f_S is not reported; tuned: see below).
         Primary verdict on GSM8K TEST:
           magnitude_supported        : f_C >= 0.7, lo(f_C) > 0.4, r_D >= 0.5, lo(r_D) > 0.2
           magnitude_refuted_geometry : f_C <= 0.3, hi(f_C) < 0.6, r_D <= 0.3, hi(r_D) < 0.6    (H0: C ~ B and D ~ A)
           otherwise inconclusive.
-        Allocation sub-verdict, only when magnitude_supported:
-          per_matrix_allocation : a_CE >= 0.3 and lo(a_CE) > 0
-          aggregate_magnitude   : f_E >= 0.7, lo(f_E) > 0.4 and hi(a_CE) < 0.3
-          otherwise mixed.  f_S (static multipliers) is reported, not part of the verdict.
+        Tuned-aux check (cycle 3, Bagai et al.): when the gate's tuned cells differ from its equal-aux cells, magnitude_supported
+        also needs f_C_tuned >= 0.5 and lo(f_C_tuned) > 0 (C, at AUX_MAIN, beats B at its own tuned aux lr); otherwise the final
+        verdict is magnitude_supported_equal_aux_only. A refuted verdict reports f_C_tuned only.
+        Norm-allocation sub-verdict, only when magnitude_supported (either form) and E is usable:
+          per_matrix_norms    : a_CE >= 0.3 and lo(a_CE) > 0   (AdamW's per-matrix norms, static ratios and their time course,
+                                                              beat one aggregate AdamW-norm scalar per step)
+          aggregate_magnitude : f_E >= 0.7, lo(f_E) > 0.4 and hi(a_CE) < 0.3
+          otherwise mixed.  f_S (static multipliers) is descriptive only.
         Forgetting (secondary): F = base avg acc_norm - arm avg acc_norm (ARC-c, ARC-e, HellaSwag, OBQA, PIQA). Read only when
         F_B - F_A >= MIN_FORGET_GAP with CI low > 0; same bands on f_C and r_D computed on F.
-        Checks that turn a decisive verdict into inconclusive: a DEV-best lr still at a grid edge, strict parse < 0.95 on any
-        selected run, or a sensitivity f_C (flexible extraction, GSM8K questions only, seeds after 0 only) below 0.4 for a
-        supported verdict / above 0.6 for a refuted one.
+        Sensitivity (flexible extraction, GSM8K questions only, seeds after 0 only; seed 0 also chose the lrs): a supported
+        verdict needs f_C >= 0.4 and r_D >= 0.2 in all three, a refuted one f_C <= 0.6 and r_D <= 0.6, else inconclusive;
+        per_matrix_norms needs a_CE > 0 and aggregate_magnitude f_E >= 0.4 in all three, else the sub-verdict is inconclusive.
   pareto (descriptive): seed-0 (TEST accuracy, forgetting) of every trained matrix lr of every arm at AUX_MAIN.
 
 Every run used by a reading or by an lr choice must carry the frozen train code_sha and data_sha, and its two eval summaries the
@@ -62,6 +81,7 @@ python -I readout.py <outputs_dir> grid <arm>          (matrix lrs the runner mu
 python -I readout.py <outputs_dir> auxgrid <arm>       (aux lrs the runner must train next, at the arm's DEV-best matrix lr)
 """
 import json
+import math
 import os
 import sys
 
@@ -143,25 +163,37 @@ def dev_acc(d):
 
 
 def pick(levels, accs):
-    """DEV-best level among runs that did not diverge (first maximum = lower value on ties), and whether it is a grid edge."""
+    """DEV-best level among runs that did not diverge (first maximum = lower value on ties), and whether it is a grid edge.
+    A grid on which every run diverged has no DEV-best: (None, True), an unfinished search."""
     ok = [i for i, a in enumerate(accs) if a is not None]
-    assert ok, ("every run of this grid diverged", levels)
+    if not ok:
+        return None, True
     i = max(ok, key=lambda k: (accs[k], -k))
     return levels[i], i in (0, len(levels) - 1)
 
 
 def extend(levels, accs, factor):
-    """One registered extension beyond the edge holding the DEV-best, else the levels unchanged."""
+    """One registered extension beyond the edge holding the DEV-best (below the low edge when every run diverged), else the
+    levels unchanged."""
     best, _ = pick(levels, accs)
-    if best == levels[0]:
+    if best is None or best == levels[0]:
         return [levels[0] / factor] + levels
     if best == levels[-1]:
         return levels + [levels[-1] * factor]
     return levels
 
 
+def graft_grid(out, arm):
+    """Factor-2 lattice through the scale arm's DEV-best b_s spanning min(b_A, b_B)/2 .. max(b_A, b_B)*2 (holds b_s/2, b_s, 2 b_s)."""
+    b = {a: best_lr(out, a)[0] for a in ("adamw", "muon")}
+    bs = b[SCALE_ARM[arm]]
+    k_lo = math.ceil(math.log2(min(b.values()) / 2 / bs) - 1e-9)
+    k_hi = math.floor(math.log2(max(b.values()) * 2 / bs) + 1e-9)
+    return [bs * 2.0 ** k for k in range(k_lo, k_hi + 1)]
+
+
 def grid(out, arm):
-    base = list(GATE_GRID[arm]) if arm in GATE_GRID else [best_lr(out, SCALE_ARM[arm])[0] * f for f in (0.5, 1.0, 2.0)]
+    base = list(GATE_GRID[arm]) if arm in GATE_GRID else graft_grid(out, arm)
     dirs = [run_dir(out, arm, lr, AUX_MAIN, 0) for lr in base]
     if not all(evaluated(d) for d in dirs):
         return base
@@ -279,6 +311,60 @@ def ratio(num, den):
     return num / den if den != 0 else float("nan")
 
 
+def t_half(z_seed, units):
+    """Welch-Satterthwaite t(0.975) half-width of a mean built from per-seed values z_seed and unit blocks [(u, w)]: u the
+    seed-averaged per-unit values of one block (TEST clusters, or one commonsense task's items), w its weight in the mean."""
+    n = len(z_seed)
+    terms = [(np.var(z_seed, ddof=1) / n, n - 1)] + [(w ** 2 * np.var(u, ddof=1) / len(u), len(u) - 1) for u, w in units]
+    v = sum(x for x, _ in terms)
+    df = v ** 2 / sum(x ** 2 / d for x, d in terms)
+    return float(student_t.ppf(0.975, df)) * v ** 0.5
+
+
+def gsm_terms(G, w):
+    """Linear combination sum_k w[k] * cell k of GSM8K TEST cluster scores (points): (point, per-seed values, unit blocks)."""
+    Z = sum(c * 100 * G[k] for k, c in w.items())
+    return Z.mean(), Z.mean(1), [(Z.mean(0), 1.0)]
+
+
+def cs_terms(F, w):
+    """Same for forgetting: F[k][task] is (seeds x items) of 100 * (base acc_norm - cell acc_norm); tasks weigh 1/5 each."""
+    Zt = {t: sum(c * F[k][t] for k, c in w.items()) for t in TASKS}
+    return (float(np.mean([Zt[t].mean() for t in TASKS])), np.mean([Zt[t].mean(1) for t in TASKS], axis=0),
+            [(Zt[t].mean(0), 1.0 / len(TASKS)) for t in TASKS])
+
+
+def t_ci(terms):
+    point, z_seed, units = terms
+    half = t_half(z_seed, units)
+    return [float(point - half), float(point + half)]
+
+
+def ratio_t_ci(tn, td):
+    """Fieller-type set {tau : |Z(num - tau den)| <= its t half-width} on TAUS; hull, or None when it touches the grid edge."""
+    (pn, sn, un), (pd, sd, ud) = tn, td
+    inside = [tau for tau in TAUS
+              if abs(pn - tau * pd) <= t_half(sn - tau * sd, [(a - tau * b, w) for (a, w), (b, _) in zip(un, ud)])]
+    if not inside or inside[0] == TAUS[0] or inside[-1] == TAUS[-1]:
+        return None
+    return [float(inside[0]), float(inside[-1])]
+
+
+def seed_plan(eq, n_gate, n_test):
+    """Stage 1b seed count from the gate's equal_aux variance terms (see the module docstring)."""
+    halfw = {}
+    for n in (3, 5):
+        vs, vc = eq["v_seed"] * n_gate / n, eq["v_clu"]
+        df = (vs + vc) ** 2 / (vs ** 2 / (n - 1) + vc ** 2 / (n_test - 1))
+        halfw[n] = float(student_t.ppf(0.975, df)) * (vs + vc) ** 0.5 * (1 + 0.8 ** 2) ** 0.5 / eq["gap_A_minus_B_points"]
+    n_full = next((n for n in (3, 5) if halfw[n] <= 0.35), 5)
+    return {"projected_halfwidth_at_f0.8": halfw, "n_seeds": max(n_full, n_gate), "underpowered": bool(halfw[5] > 0.35)}
+
+
+def gate_seed_plan(g):
+    return seed_plan(g["equal_aux"], len(g["seeds"]), g["n_test"])
+
+
 def gap_reading(G, CS, base_cs, info, a, b, seeds, rng):
     gap = info[a]["test_mean"] - info[b]["test_mean"]
     fgap = forgetting(CS, base_cs, b) - forgetting(CS, base_cs, a)
@@ -329,22 +415,18 @@ def gate(out, seeds):
     rng = np.random.default_rng(12345)
     eq = gap_reading(G, CS, base_cs, info, "A_eq", "B_eq", seeds, rng)
     tuned = gap_reading(G, CS, base_cs, info, "A_tuned", "B_tuned", seeds, rng)
-    se_g = (eq["v_seed"] + eq["v_clu"]) ** 0.5
-    n_g = len(seeds)
-    halfw = {n: 1.96 * se_g * (n_g / n) ** 0.5 * (1 + 0.8 ** 2) ** 0.5 / max(eq["gap_A_minus_B_points"], 1e-9) for n in (3, 5)}
-    n_full = next((n for n in (3, 5) if halfw[n] <= 0.35), 5)
-    eq["seeds_for_full"] = {"projected_halfwidth_at_f0.8": halfw, "n_seeds": max(n_full, n_g), "underpowered": bool(halfw[5] > 0.35)}
     edges = {"adamw_lr": bool(la[2]), "muon_lr": bool(lb[2]), "adamw_aux": bool(xa[2]), "muon_aux": bool(xb[2]),
              "adamw_tuned_lr": bool(ta[2]), "muon_tuned_lr": bool(tb[2])}
     stab = {arm: dev_lr_stability(out, arm, rng) for arm in ("adamw", "muon")}
     passed = bool(eq["pass"] and tuned["pass"] and not any(edges.values()))
+    eq["seeds_for_full"] = seed_plan(eq, len(seeds), len(TEST)) if passed else None
     decisive_against = {eq["status"], tuned["status"]} & {"reversed", "no_gap"}
     positive = all(r["gap_A_minus_B_points"] > 0 for r in (eq, tuned) if not r["pass"])
-    extension = bool(not passed and n_g == 3 and not any(edges.values()) and not decisive_against and positive)
+    extension = bool(not passed and len(seeds) == 3 and not any(edges.values()) and not decisive_against and positive)
     statuses = {eq["status"], tuned["status"]}
-    cause = ("PASS" if passed else "SEARCH_INCOMPLETE" if any(edges.values()) else
-             "TUNED_AUX_ONLY_FAIL" if eq["pass"] and not tuned["pass"] else "REVERSED" if "reversed" in statuses else
+    cause = ("PASS" if passed else "SEARCH_INCOMPLETE" if any(edges.values()) else "REVERSED" if "reversed" in statuses else
              "NO_GAP" if "no_gap" in statuses else "EXTENSION_PENDING" if extension else
+             "TUNED_AUX_ONLY_FAIL" if eq["pass"] and not tuned["pass"] else
              "UNDERPOWERED_NONPOSITIVE_GAP" if not positive else "UNDERPOWERED_AFTER_EXTENSION")
     res = {"seeds": seeds, "n_dev": len(DEV), "n_test": len(TEST), "dev_seed0": {"adamw_lr": la[1], "muon_lr": lb[1],
            "adamw_aux": xa[1], "muon_aux": xb[1]}, "grids": {"adamw": grid(out, "adamw"), "muon": grid(out, "muon"),
@@ -359,46 +441,79 @@ def gate(out, seeds):
                          for k in ["equal_aux", "tuned_aux"]}}, indent=1))
 
 
+PRIMARY = ("adamw", "muon", "graft_c", "graft_d")
+GROUP = {"adamw": "primary", "muon": "primary", "graft_c": "primary", "graft_d": "primary", "graft_e": "allocation",
+         "graft_s": "descriptive", "A_tuned": "tuned", "B_tuned": "tuned"}
+READINGS = {  # name: (ruler, numerator weights, denominator weights or None for a plain difference)
+    "f_C": ("gsm", {"graft_c": 1, "muon": -1}, {"adamw": 1, "muon": -1}),
+    "r_D": ("gsm", {"adamw": 1, "graft_d": -1}, {"adamw": 1, "muon": -1}),
+    "f_E": ("gsm", {"graft_e": 1, "muon": -1}, {"adamw": 1, "muon": -1}),
+    "a_CE": ("gsm", {"graft_c": 1, "graft_e": -1}, {"adamw": 1, "muon": -1}),
+    "f_S": ("gsm", {"graft_s": 1, "muon": -1}, {"adamw": 1, "muon": -1}),
+    "gap": ("gsm", {"adamw": 1, "muon": -1}, None),
+    "f_C_tuned": ("gsm", {"graft_c": 1, "B_tuned": -1}, {"A_tuned": 1, "B_tuned": -1}),
+    "gap_tuned": ("gsm", {"A_tuned": 1, "B_tuned": -1}, None),
+    "f_C_forget": ("cs", {"muon": 1, "graft_c": -1}, {"muon": 1, "adamw": -1}),
+    "r_D_forget": ("cs", {"graft_d": 1, "adamw": -1}, {"muon": 1, "adamw": -1}),
+    "forget_gap": ("cs", {"muon": 1, "adamw": -1}, None),
+}
+
+
 def full(out, seeds):
     g = json.load(open(os.path.join(out, "gate.json")))
     assert g["pass"], "the registered gate has not passed"
-    assert seeds == list(range(g["equal_aux"]["seeds_for_full"]["n_seeds"])), ("seeds differ from the gate's registered count", seeds)
+    assert seeds == list(range(gate_seed_plan(g)["n_seeds"])), ("seeds differ from the registered seed plan", seeds)
     picks = {arm: best_lr(out, arm) for arm in FULL_ARMS}
-    cells = {arm: (arm, picks[arm][0], AUX_MAIN) for arm in FULL_ARMS}
-    bad = diverged_cells(out, cells, seeds)
-    if bad:
-        res = {"seeds": seeds, "verdict": "inconclusive", "reason": "diverged run at a selected cell", "runs": bad}
+    cells = {arm: (arm, picks[arm][0], AUX_MAIN) for arm in FULL_ARMS if picks[arm][0] is not None}
+    tuned_distinct = [tuple(g["cells"]["A_tuned"]), tuple(g["cells"]["B_tuned"])] != [tuple(g["cells"]["A_eq"]), tuple(g["cells"]["B_eq"])]
+    if tuned_distinct:
+        cells["A_tuned"], cells["B_tuned"] = tuple(g["cells"]["A_tuned"]), tuple(g["cells"]["B_tuned"])
+    void = {grp: [] for grp in ("primary", "allocation", "descriptive", "tuned")}
+    for arm in FULL_ARMS:
+        if picks[arm][2]:
+            void[GROUP[arm]].append(f"{arm}: DEV-best at a grid edge or no non-diverged run")
+    for name, (arm, lr, aux) in cells.items():
+        for s in seeds:
+            if diverged(run_dir(out, arm, lr, aux, s)):
+                void[GROUP[name]].append(f"diverged {run_dir(out, arm, lr, aux, s)}")
+    live = {k: v for k, v in cells.items() if not void[GROUP[k]]}
+    if void["primary"]:
+        res = {"seeds": seeds, "verdict": "inconclusive", "reason": "primary arm unusable", "void": void}
         json.dump(res, open(os.path.join(out, f"readout_seeds{len(seeds)}.json"), "w"), indent=1)
         print(json.dumps(res))
         return
-    G, Gf, G8, CS, info = load(out, cells, seeds)
+    G, Gf, G8, CS, info = load(out, live, seeds)
     base_cs = cs(os.path.join(out, "base"))
-
-    def parts(acc, fo):  # (numerator, denominator) of every ratio
-        A, B, C, D, E, S = (acc[a] for a in FULL_ARMS)
-        FA, FB, FC, FD = fo["adamw"], fo["muon"], fo["graft_c"], fo["graft_d"]
-        return {"f_C": (C - B, A - B), "f_E": (E - B, A - B), "a_CE": (C - E, A - B), "r_D": (A - D, A - B), "f_S": (S - B, A - B),
-                "f_C_forget": (FB - FC, FB - FA), "r_D_forget": (FD - FA, FB - FA), "gap": (A - B, 1.0), "forget_gap": (FB - FA, 1.0)}
-
-    m = {a: info[a]["test_mean"] for a in FULL_ARMS}
-    F = {a: forgetting(CS, base_cs, a) for a in FULL_ARMS}
-    point = {k: ratio(*v) for k, v in parts(m, F).items()}
-    rng = np.random.default_rng(12345)
-    nums, dens = {k: [] for k in point}, {k: [] for k in point}
-    for _ in range(N_BOOT):
-        ig, it, sp = draws(rng, base_cs, len(seeds))
-        acc = {a: 100 * G[a][sp][:, ig].mean() for a in FULL_ARMS}
-        fo = {a: forgetting(CS, base_cs, a, it, sp) for a in FULL_ARMS}
-        for k, (n, d) in parts(acc, fo).items():
-            nums[k].append(n)
-            dens[k].append(d)
-    cis = {k: (pct_ci(nums[k]) if k in ("gap", "forget_gap") else ratio_ci(nums[k], dens[k])) for k in point}
+    for name in live:
+        if min(info[name]["parse_rate_strict"]) < 0.95:
+            void[GROUP[name]].append(f"{name}: strict parse rate < 0.95")
+    usable = {k for k in live if not void[GROUP[k]]}
+    F = {k: {t: 100 * (base_cs[t][None, :] - np.stack([CS[k][s][t] for s in range(len(seeds))])) for t in TASKS} for k in usable}
+    point, cis = {}, {}
+    for name, (ruler, wn, wd) in READINGS.items():
+        if not set(wn) | set(wd or {}) <= usable:
+            continue
+        terms = (lambda w: gsm_terms(G, w)) if ruler == "gsm" else (lambda w: cs_terms(F, w))
+        tn = terms(wn)
+        if wd is None:
+            point[name], cis[name] = float(tn[0]), t_ci(tn)
+        else:
+            td = terms(wd)
+            point[name], cis[name] = ratio(tn[0], td[0]), ratio_t_ci(tn, td)
 
     def lo(k):
         return cis[k][0] if cis[k] is not None else float("-inf")
 
     def hi(k):
         return cis[k][1] if cis[k] is not None else float("inf")
+
+    def pt(arr, wn, wd, sl=slice(None)):
+        x = {k: 100 * arr[k][sl].mean() for k in set(wn) | set(wd)}
+        return float(ratio(sum(c * x[k] for k, c in wn.items()), sum(c * x[k] for k, c in wd.items())))
+
+    def sens(name):  # flexible extraction, GSM8K questions only, seeds after 0 only
+        _, wn, wd = READINGS[name]
+        return {"flex": pt(Gf, wn, wd), "gsm8k_only": pt(G8, wn, wd), "seeds_after_0": pt(G, wn, wd, slice(1, None))}
 
     p = point
     if p["f_C"] >= 0.7 and lo("f_C") > 0.4 and p["r_D"] >= 0.5 and lo("r_D") > 0.2:
@@ -407,10 +522,28 @@ def full(out, seeds):
         verdict = "magnitude_refuted_geometry"
     else:
         verdict = "inconclusive"
+    sensitivity = {k: sens(k) for k in ("f_C", "r_D")}
+    band = {"magnitude_supported": {"f_C": lambda v: v >= 0.4, "r_D": lambda v: v >= 0.2},
+            "magnitude_refuted_geometry": {"f_C": lambda v: v <= 0.6, "r_D": lambda v: v <= 0.6}}.get(verdict)
+    agrees = band is None or all(band[k](v) for k in band for v in sensitivity[k].values())
+    final = verdict if agrees else "inconclusive"
+    tuned_check = "identical_to_equal_aux"
+    if tuned_distinct:
+        tuned_check = ("unavailable" if "f_C_tuned" not in p else
+                       "holds" if p["f_C_tuned"] >= 0.5 and lo("f_C_tuned") > 0 else "fails")
+        if final == "magnitude_supported" and tuned_check != "holds":
+            final = "magnitude_supported_equal_aux_only"
     alloc = None
-    if verdict == "magnitude_supported":
-        alloc = ("per_matrix_allocation" if p["a_CE"] >= 0.3 and lo("a_CE") > 0 else
-                 "aggregate_magnitude" if p["f_E"] >= 0.7 and lo("f_E") > 0.4 and hi("a_CE") < 0.3 else "mixed")
+    if final.startswith("magnitude_supported"):
+        if "a_CE" not in p:
+            alloc = "unavailable"
+        else:
+            alloc = ("per_matrix_norms" if p["a_CE"] >= 0.3 and lo("a_CE") > 0 else
+                     "aggregate_magnitude" if p["f_E"] >= 0.7 and lo("f_E") > 0.4 and hi("a_CE") < 0.3 else "mixed")
+            sensitivity.update({k: sens(k) for k in ("a_CE", "f_E")})
+            need = {"per_matrix_norms": ("a_CE", lambda v: v > 0), "aggregate_magnitude": ("f_E", lambda v: v >= 0.4)}.get(alloc)
+            if need is not None and not all(need[1](v) for v in sensitivity[need[0]].values()):
+                alloc = "inconclusive"
     forget_readable = bool(p["forget_gap"] >= MIN_FORGET_GAP and lo("forget_gap") > 0)
     forget_verdict = None
     if forget_readable:
@@ -418,27 +551,14 @@ def full(out, seeds):
                           and lo("r_D_forget") > 0.2 else
                           "refuted" if p["f_C_forget"] <= 0.3 and hi("f_C_forget") < 0.6 and p["r_D_forget"] <= 0.3
                           and hi("r_D_forget") < 0.6 else "inconclusive")
-    def f_c_of(arr):
-        x = {a: 100 * arr[a].mean() for a in FULL_ARMS}
-        return ratio(x["graft_c"] - x["muon"], x["adamw"] - x["muon"])
-
-    sens = {"f_C_flex": f_c_of(Gf), "f_C_gsm8k_only": f_c_of(G8), "f_C_seeds_after_0": f_c_of({a: G[a][1:] for a in FULL_ARMS})}
-    sens = {k: float(v) for k, v in sens.items()}
-    agree = {k: bool(v >= 0.4 if verdict == "magnitude_supported" else v <= 0.6 if verdict == "magnitude_refuted_geometry" else True)
-             for k, v in sens.items()}
-    checks = {"best_lr_at_grid_edge": {a: bool(picks[a][2]) for a in FULL_ARMS},
-              "parse_rate_strict_ge_0.95": all(min(info[a]["parse_rate_strict"]) >= 0.95 for a in FULL_ARMS),
-              "sensitivity_f_C": sens, "sensitivity_agrees": agree}
-    ok = not any(checks["best_lr_at_grid_edge"].values()) and checks["parse_rate_strict_ge_0.95"] and all(agree.values())
-    final = verdict if ok else "inconclusive"
     width = None if cis["f_C"] is None else cis["f_C"][1] - cis["f_C"][0]
-    res = {"seeds": seeds, "arms": info, "dev_seed0": {a: picks[a][1] for a in FULL_ARMS}, "forgetting": F, "point": point,
-           "ci95": cis, "verdict_before_checks": verdict, "checks": checks, "verdict": final,
-           "allocation_subverdict": alloc if ok else None, "forgetting_readable": forget_readable,
-           "forgetting_verdict": forget_verdict if ok or forget_verdict is None else "inconclusive", "f_C_interval_width": width}
+    res = {"seeds": seeds, "cells": cells, "arms": info, "dev_seed0": {a: picks[a][1] for a in FULL_ARMS}, "void": void,
+           "forgetting": {k: float(np.mean([F[k][t].mean() for t in TASKS])) for k in usable}, "point": point, "ci95": cis, "verdict_before_checks": verdict, "sensitivity": sensitivity,
+           "sensitivity_agrees": agrees, "tuned_aux_check": tuned_check, "verdict": final, "allocation_subverdict": alloc,
+           "forgetting_readable": forget_readable, "forgetting_verdict": forget_verdict, "f_C_interval_width": width}
     json.dump(res, open(os.path.join(out, f"readout_seeds{len(seeds)}.json"), "w"), indent=1)
-    print(json.dumps({k: res[k] for k in ["point", "ci95", "verdict", "allocation_subverdict", "forgetting_verdict", "checks",
-                                          "f_C_interval_width"]}, indent=1))
+    print(json.dumps({k: res[k] for k in ["point", "ci95", "verdict", "tuned_aux_check", "allocation_subverdict",
+                                          "forgetting_verdict", "void", "f_C_interval_width"]}, indent=1))
 
 
 def pareto(out):
