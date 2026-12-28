@@ -1,0 +1,12 @@
+You are an independent, read-only verifier. Do NOT edit, create or delete any file, do not run GPU code, do not download anything.
+
+Repository: the current directory, branch TimeLovercc/phase2-rev. Run `git diff fe10a8a HEAD -- scripts prereg` to see a revision of the Stage 1b (phase 2) design of a preregistered experiment. It answers an earlier critique (read tasks/critiques/c3_agy.md in /home/zzg5107/orca/workspaces/muon_step_graft/personal). Phase 1 code paths must behave as before except: the gate's cause order (EXTENSION_PENDING before TUNED_AUX_ONLY_FAIL), seeds_for_full now only computed on a pass, and a grid where every run diverged now extends downward / returns no DEV-best instead of asserting.
+
+Check, against the code (quote file:line):
+1. Correctness of the new interval code in scripts/readout.py: t_half, gsm_terms, cs_terms, ratio_t_ci, seed_plan, and the forgetting array F in full() (signs: F = 100*(base - arm acc); f_C_forget = (F_B - F_C)/(F_B - F_A); r_D_forget = (F_D - F_A)/(F_B - F_A)). Does the variance model match gap_reading() in the gate? Any off-by-one, wrong axis, wrong weight, or sign error?
+2. full(): grouping/voiding logic (primary/allocation/descriptive/tuned), the tuned-aux check, the allocation sub-verdict, sensitivity bands. Can any non-primary arm still void or flip the primary verdict? Can a missing reading raise a KeyError (e.g. p["f_E"] when E is void)?
+3. graft_grid(): lattice through the scale arm's DEV-best spanning min/2..max*2; floating point issues with run_dir names (f"{lr:g}") matching between the runner and the readout; interaction with extend().
+4. queue_runner.py phase2(): the early stop, which arms get seeds, tuned cells trained, and readout() seed count; consistency with full()'s assert on the seed plan.
+5. Mismatches between prereg/stage1_prereg.md section 6/7 text and the code.
+
+Output plain markdown (<= 700 words): verdict READY or NOT-READY, then numbered findings each with severity (P0 bug / P1 mismatch / P2 nit), file:line quote, and the fix. Do not invent issues; say plainly if a check passes.
