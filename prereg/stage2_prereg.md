@@ -106,8 +106,8 @@ C, E, S2 each on {r/2, r, 2r} b_A3, b_A3 = smollm3's A DEV-best and r = (that ar
 AUX_MAIN, one extension, seeds 1..n3-1 (n3 from smollm3's seed plan); A, B seeds beyond its gate's. S2 is dropped here if H1-1
 gave static_rule_fails. Readings with Stage 1b bands: f_C (`replicates` = f_C >= 0.7, lo > 0.4; D is not run, so the full 2x2
 verdict is not replicated), a_CE / f_E sub-verdict, f_S2 with the H1-1 labels.
-Runs 3(n3+3) + 2(n3 - n_g3) = 18 at n3 3 (18 t3 = 43.2 card-h); 28 at n3 5, n_g3 3 (67.2 card-h), split into a sweep READY
-(12 runs, 28.8) and a seed READY (16 runs, 38.4).
+Runs 3(n3+3) + 2(n3 - n_g3) = 18 at n3 3 (18 t3 = 43.2 card-h); 28 at n3 5, n_g3 3 (67.2 card-h), which goes to the user before sv1;
+splitting one round into several READYs never avoids the 50 card-h line.
 
 ### 3.4 Round H1-3 (olmo2-1b, non-math task): A, B, C
 
@@ -188,15 +188,15 @@ GPU_RELEASE, never GPU 0, 3-card cap) is unchanged.
 |---|---|---|---|---|---|
 | H1-1 | H1 | olmo2-1b math | 2(L+n) + n | 17 = 16.2 card-h | 31 = 29.5 |
 | WD | H1, H0 | olmo2-1b math | 3(n+3) | 18 = 17.1 | 24 = 22.8 |
-| H1-2 | H1 | smollm3-3b math | 3(n3+3) + 2(n3-n_g3) | 18 = 43.2 (t3 2.4) | 28 = 67.2, split 28.8 + 38.4 |
+| H1-2 | H1 | smollm3-3b math | 3(n3+3) + 2(n3-n_g3) | 18 = 43.2 (t3 2.4) | 28 = 67.2, to the user |
 | H1-3 | H1 | olmo2-1b code | 16 + 2(n_c-3) + L + n_c | 23 = 21.9 | 33 = 31.4 |
 | H0-1 | H0 | olmo2-1b math | 2(L+n) | 14 = 13.3 | 26 = 24.7 |
 | H0-2 | H0 | smollm3-3b math | 2(n3+3) + 2(n3-n_g3) | 12 = 28.8 | 20 = 48.0 |
 | H0-3 | H0 | olmo2-1b code | 16 + 2(n_c-3) + 2(L + n_c) | 30 = 28.5 | 46 = 43.7 |
 | G-1 | G | olmo2-1b math | 2(L+n_g) | 14 = 13.3 | 26 = 24.7 |
 
-Card-h = runs x t_job (0.95) unless marked t3. Inside 50 per round: every round's worst case except H1-2 at n3 = 5, which is
-split at the sweep/seed boundary. H1-1 + WD go as one READY when their summed projection is <= 50 (typical 35 runs = 33.3),
+Card-h = runs x t_job (0.95) unless marked t3. Inside 50 per round: every round's worst case except H1-2 at n3 = 5, which goes
+to the user (a round is never split to stay under 50). H1-1 + WD go as one READY when their summed projection is <= 50 (typical 35 runs = 33.3),
 else two (worst 55 runs = 52.3); H0-1 + WD always fit (worst 50 runs = 47.5). Outside Stage 2's rounds and above 50: the
 smollm3-3b Stage 1a gate (62.4 card-h at t3 2.4). Not in this draft: the LoRA remedy of arXiv:2605.10468 and a larger scale
 named in stage1_prereg section 10 (both need their own training path), and the matched-pretraining switching design.
