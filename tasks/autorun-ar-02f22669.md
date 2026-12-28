@@ -63,3 +63,9 @@
 - **phase-1 END 之后**：合并 phase2-rev（`git merge TimeLovercc/phase2-rev`，冲突只可能在 STATUS/overview/tasks），跑 `bash bash/run_stage1.sh --freeze`，CAP 设为 已花卡时 + phase2_size 的 card_h_max（向上取整），一次提交，送 sv0 diff；门控通过则跑 phase2_size 发第二轮 READY，门控失败则跑 `readout.py <OUT> negative --seeds <gate seeds>` 并报 sv0。
 - **下一轮候选（不依赖 GPU）**：为 smollm3-3b 准备按底座分开的冻结清单与启动脚本（放在 phase2-rev 上，随重冻结一起审）；或文献复核 Bagai 等人全文（需 mmini 浏览器，sv0 W4 要求书面使用前核实）。
 - 异构挑刺/核验命令：`agy --model gemini-4-neon-high --sandbox --dangerously-skip-permissions --disable-slash-commands --print-timeout 40m -p "<提示>" < /dev/null > <文件> 2>&1`。
+
+### sv0 复核 6afb4ed 之后（2026-12-27 20:20 EST）
+- sv0 20:17 EST：6afb4ed DIFF OK，只附一个文字条件 C1。phase2-rev 上的 `results/stage1b_design/coverage_sim.txt` 第 8 行括号里把 sv0 的 seed-8 重跑说成 Monte Carlo 误差，这是错的；重冻结那次提交里把整个括号换成 `(sv0 reran the recorded seed-7 call on 12/27 20:1x EST: the first four lines are identical.)`。这是重冻结提交唯一允许的非清单改动（另外三项：frozen_manifest.json、run_stage1.sh 的 CAP、一行冻结说明）。
+- 报告时要用的读法：R1 C_at_B_tuned_aux 沿用 C 在 AUX_MAIN 下选的矩阵 lr，所以调优辅助学习率复核对 C 偏保守，报告时照此表述；R2 phase2_size 每次运行都按 Stage A 的 t_job 计价，第二轮 READY 要写出所用单次时长，CAP 不得未经用户超过 50 卡时；R3 olmo2-1b 的 gate.json 仍按 20:02 的 R1 读（TUNED_AUX_ONLY_FAIL 且 extension_needed 为真时读作 EXTENSION_PENDING）；R4 forgetting_led_followup_allowed 为真只允许向 sv0 提后续，后续要单独预注册和 READY。
+- sv0 复算的第二轮最坏规模：65 次、61.75 卡时（> 50），这种情况先报用户再找 sv1。
+- 仍在等 sv1 对 19:21 READY 的 GO；20:19 时 GPU 2、3 被别的项目占用。
