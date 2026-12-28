@@ -42,3 +42,4 @@
 ### 第 2 轮（cy-e00a42a2，improved，0 GPU-h，commit ed1ca0c，2026-12-27 18:59 EST）
 - Codex 二次挑刺（`tasks/critiques/c2_codex.md`）3 个 P1 已修：门控区间改为 Satterthwaite t（状态 pass/reversed/no_gap/underpowered，underpowered 时补种子 3-4 一次）、tuned_aux 回调一次矩阵 LR、边界注定失败即 exit 7；CAP 30→40。重冻结后约 18:59 EST 再次通知 sv0 改查 ed1ca0c。
 - 仍在等 sv0 回复；收到 OK 后按第 1 轮交接里的 READY 内容发 sv1（CAP 改为 40）。下一轮候选：smollm3-3b 预备任务（launcher + CPU 预检），或 sv0 提出的修改。
+- **清空后重启**（2026-12-27 19:0x EST 写）：重读 `BRIEF.md`、本文件两节交接、`prereg/stage1_prereg.md`、`tasks/critiques/c2_codex.md`；本会话没有在跑的后台 shell 或 Codex，无需重挂等待（GPU 1 上的 expdrop_probe 进程属于别的项目，勿动）；sv0 的回复会作为消息进入；当前冻结提交 ed1ca0c，账本上限 CAP=40。
