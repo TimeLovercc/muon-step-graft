@@ -38,3 +38,7 @@
 - **Codex 用法**：`codex exec --ephemeral -s read-only -m gpt-6.1-sol -C <worktree> "<prompt>" < /dev/null > <file> 2>&1`（默认模型 gpt-6.2-sol 在 mmc 不可用）。
 - **第 2 轮计划**（不依赖 sv0）：(a) Codex 只读挑刺冻结后的预注册，专找"会让第一轮 GPU 白花"的缺陷（门控功效、DEV 选 LR 噪声、OLMo-2 中期训练含 GSM 类数据的影响）；(b) 为后备/第二家族底座 smollm3-3b 准备 `bash/run_stage1_smollm3.sh` 与 CPU 预检（下载 6.15 GB 到 /data 前先确认 /data 余量 ≥ 底线 + 10 GB），保持队列里有 1 个预备任务；改动 `scripts/*.py` 会使冻结失效，须重新冻结并告知 sv0。
 - **教训**：在等待进程的 shell 里用 `pgrep -f '<pattern>'` 会匹配到自己；按 PID 等（`while kill -0 PID`）。
+
+### 第 2 轮（cy-e00a42a2，improved，0 GPU-h，commit ed1ca0c，2026-12-27 18:59 EST）
+- Codex 二次挑刺（`tasks/critiques/c2_codex.md`）3 个 P1 已修：门控区间改为 Satterthwaite t（状态 pass/reversed/no_gap/underpowered，underpowered 时补种子 3-4 一次）、tuned_aux 回调一次矩阵 LR、边界注定失败即 exit 7；CAP 30→40。重冻结后约 18:59 EST 再次通知 sv0 改查 ed1ca0c。
+- 仍在等 sv0 回复；收到 OK 后按第 1 轮交接里的 READY 内容发 sv1（CAP 改为 40）。下一轮候选：smollm3-3b 预备任务（launcher + CPU 预检），或 sv0 提出的修改。
