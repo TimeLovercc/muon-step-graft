@@ -161,13 +161,16 @@ nothing is tuned on a base to make a gap appear.
    1.4 pt 0.48 / 0.90 / 1.00; 2.4 pt 0.31 / 0.65 / 0.92. Wrong no_gap at a true gap of ~2: 0.015-0.085. The interval is
    therefore not an exact 95 % CI, and a true 2-point gap is detected only about half the time.
    Outcome labels (sv0 W3), written to `gate.json` "cause" and quoted in the exit-7 message: PASS; SEARCH_INCOMPLETE (a DEV-best
-   at a grid edge after its extension, or a diverged selected run; named); TUNED_AUX_ONLY_FAIL (equal_aux passes, tuned_aux does
-   not: a Bagai et al. replication); REVERSED; NO_GAP; UNDERPOWERED_NONPOSITIVE_GAP; UNDERPOWERED_AFTER_EXTENSION; and CAP_STOP
+   at a grid edge after its extension, or a diverged selected run; named); EXTENSION_PENDING (intermediate, seeds 3-4 follow;
+   ahead of the next label since cycle 3, sv0 R2); TUNED_AUX_ONLY_FAIL (equal_aux passes, tuned_aux does not: a Bagai et al.
+   replication); REVERSED; NO_GAP; UNDERPOWERED_NONPOSITIVE_GAP; UNDERPOWERED_AFTER_EXTENSION (first match in this order); and CAP_STOP
    (ledger cap, exit 4, gate unread). Every non-PASS outcome goes to sv0 before the next base is requested; only NO_GAP and
    REVERSED count as "no gap on this base".
 8. Seeds for Stage 1b, fixed before any graft run: with se_g = sqrt(v_seed + v_clu) of the equal_aux reading at the gate's
    n_g seeds, the projected half-width of a ratio at f = 0.8 with n seeds is 1.96 se_g sqrt(n_g / n) sqrt(1 + 0.8^2) / gap;
    Stage 1b uses the smallest n in {3, 5} (at least n_g) with half-width <= 0.35, else 5 seeds labelled underpowered.
+   Cycle 3 replaces the projection by readout.py `seed_plan` (section 6): t(0.975, df_n) instead of 1.96, and only the seed term
+   scaled by n_g / n; phase 2 recomputes it from gate.json.
 
 Limitation: lr and aux lr are tuned coordinate-wise with one alternation, not jointly.
 
@@ -231,10 +234,10 @@ Measured nothing yet. Estimate for olmo2-1b on RTX PRO 6000 Blackwell: ~0.75 car
   (26 runs on the path without extensions; extensions add at most 6 sweep runs and 8 seed runs). Hard ledger cap `CAP=40`
   card-h cumulative in `bash/run_stage1.sh` (sv0 G6: first round <= 30-40); Stage A's projection gate stops before phase 1 if
   measured job time x 26 + spent would pass the cap, and the ledger cap stops any extension that would.
-- Round 2 (separate READY after the gate): phase 2, 16-20 sweep runs (4-5 levels per graft arm, plus extensions) + 6(n-1)
-  seed runs + 2(n - n_gate) tuned-cell runs when the tuned cells differ: about 23 card-h at n = 3 and 41 at n = 5 (0.95
-  card-h per run); the cap is raised only with that READY, and an early stop (C or D at a grid edge) ends it after the
-  sweeps.
+- Round 2 (separate READY after the gate): phase 2, 16-24 sweep runs (4-5 levels per graft arm, up to 4 extensions) +
+  4(n-1) graft seed runs + 2(n - n_gate) A/B equal-aux seed runs + up to 2(n - n_gate) tuned-cell runs: 24-32 runs (about
+  23-30 card-h at 0.95 card-h per run) at n = n_gate = 3, 40-48 runs (about 38-46 card-h) at n = 5 after a 3-seed gate; the
+  cap is raised only with that READY, and an early stop (C or D at a grid edge) ends it after the sweeps.
 - Launcher (sv0 C1-C3): refuses to start between 04:20 and 07:05 New York; runs the runner under `setsid timeout` ending at
   the next 04:42 New York (or 34 h if sooner) with KILL 60 s later, printing the wall in a START line; checks that the runner
   leads its own process group before installing its signal trap (else kills it, exit 13); on any end it gives the group TERM,

@@ -27,10 +27,11 @@ Run grid (seed 0 unless said otherwise; every run of every arm is evaluated on G
         extension_needed (registered, once): gate not passed with seeds 0-2, no edge, neither reading reversed or no_gap, and
         every reading that is not pass has a positive gap point estimate (sv0 C4) -> seeds 3, 4 at all four cells, then
         `gate --seeds 0,1,2,3,4` is final.
-        cause (sv0 W3): PASS; SEARCH_INCOMPLETE (grid edge after extension, or a diverged selected run; named); REVERSED; NO_GAP;
-        EXTENSION_PENDING (checked before TUNED_AUX_ONLY_FAIL since cycle 3, sv0 R2); TUNED_AUX_ONLY_FAIL (equal_aux passes,
-        tuned_aux does not, no extension pending); UNDERPOWERED_NONPOSITIVE_GAP (underpowered with gap <= 0, no extension);
-        UNDERPOWERED_AFTER_EXTENSION. Only NO_GAP and REVERSED mean "no gap on this base".
+        cause (sv0 W3), first match in this order: PASS; SEARCH_INCOMPLETE (grid edge after extension, or a diverged selected
+        run; named); EXTENSION_PENDING (moved ahead of TUNED_AUX_ONLY_FAIL in cycle 3, sv0 R2; never set with a reversed or
+        no_gap reading); TUNED_AUX_ONLY_FAIL (equal_aux passes, tuned_aux does not: a Bagai et al. replication); REVERSED; NO_GAP;
+        UNDERPOWERED_NONPOSITIVE_GAP (underpowered with gap <= 0, no extension); UNDERPOWERED_AFTER_EXTENSION. Only NO_GAP and
+        REVERSED mean "no gap on this base".
         Nominal 95%: sv0's simulation at n = 3, N = 919 gives coverage 0.92-0.996 and a null pass rate per reading <= ~5%
         including the extension; it is not an exact 95% CI.
         dev_lr_stability: share of 1,000 DEV-cluster resamples that pick the same matrix lr (descriptive).
@@ -424,9 +425,9 @@ def gate(out, seeds):
     positive = all(r["gap_A_minus_B_points"] > 0 for r in (eq, tuned) if not r["pass"])
     extension = bool(not passed and len(seeds) == 3 and not any(edges.values()) and not decisive_against and positive)
     statuses = {eq["status"], tuned["status"]}
-    cause = ("PASS" if passed else "SEARCH_INCOMPLETE" if any(edges.values()) else "REVERSED" if "reversed" in statuses else
-             "NO_GAP" if "no_gap" in statuses else "EXTENSION_PENDING" if extension else
-             "TUNED_AUX_ONLY_FAIL" if eq["pass"] and not tuned["pass"] else
+    cause = ("PASS" if passed else "SEARCH_INCOMPLETE" if any(edges.values()) else "EXTENSION_PENDING" if extension else
+             "TUNED_AUX_ONLY_FAIL" if eq["pass"] and not tuned["pass"] else "REVERSED" if "reversed" in statuses else
+             "NO_GAP" if "no_gap" in statuses else
              "UNDERPOWERED_NONPOSITIVE_GAP" if not positive else "UNDERPOWERED_AFTER_EXTENSION")
     res = {"seeds": seeds, "n_dev": len(DEV), "n_test": len(TEST), "dev_seed0": {"adamw_lr": la[1], "muon_lr": lb[1],
            "adamw_aux": xa[1], "muon_aux": xb[1]}, "grids": {"adamw": grid(out, "adamw"), "muon": grid(out, "muon"),
@@ -487,6 +488,11 @@ def full(out, seeds):
     for name in live:
         if min(info[name]["parse_rate_strict"]) < 0.95:
             void[GROUP[name]].append(f"{name}: strict parse rate < 0.95")
+    if void["primary"]:
+        res = {"seeds": seeds, "verdict": "inconclusive", "reason": "primary arm unusable", "void": void, "arms": info}
+        json.dump(res, open(os.path.join(out, f"readout_seeds{len(seeds)}.json"), "w"), indent=1)
+        print(json.dumps({k: res[k] for k in ("verdict", "reason", "void")}))
+        return
     usable = {k for k in live if not void[GROUP[k]]}
     F = {k: {t: 100 * (base_cs[t][None, :] - np.stack([CS[k][s][t] for s in range(len(seeds))])) for t in TASKS} for k in usable}
     point, cis = {}, {}
