@@ -69,3 +69,8 @@
 - 报告时要用的读法：R1 C_at_B_tuned_aux 沿用 C 在 AUX_MAIN 下选的矩阵 lr，所以调优辅助学习率复核对 C 偏保守，报告时照此表述；R2 phase2_size 每次运行都按 Stage A 的 t_job 计价，第二轮 READY 要写出所用单次时长，CAP 不得未经用户超过 50 卡时；R3 olmo2-1b 的 gate.json 仍按 20:02 的 R1 读（TUNED_AUX_ONLY_FAIL 且 extension_needed 为真时读作 EXTENSION_PENDING）；R4 forgetting_led_followup_allowed 为真只允许向 sv0 提后续，后续要单独预注册和 READY。
 - sv0 复算的第二轮最坏规模：65 次、61.75 卡时（> 50），这种情况先报用户再找 sv1。
 - 仍在等 sv1 对 19:21 READY 的 GO；20:19 时 GPU 2、3 被别的项目占用。
+
+### 第 5 轮（cy-83ff8bf1，进行中，2026-12-27 20:30 EST）
+- agy 挑刺 `tasks/critiques/c5_agy.md`（提示 `c5_prompt.txt`）。主会话核实：P0 共享卡属实（queue_runner.py:64,202 按整卡 memory.used ≥ 88,000 MiB 判停，含他人显存；vLLM 启动要空闲 ≥ 0.40×97,887 = 39,155 MiB，vllm/v1/worker/utils.py:842；lm_eval 上限 0.45×卡），20:27 EST 已给 sv1 发更正：要空卡（非 GPU 0），否则他人占用 ≤ 35,000 MiB 且稳定，绝不与 ~78 GB 任务同卡。P1 graft_s 在 Stage 1b 只作描述（readout.py:516,522），属实。
+- 两个子代理并行（后台）：(A) phase2-rev 上两次提交：sv0 C1 的 coverage_sim.txt 文字修正；去掉 Stage 1b 的 graft_s 并复算 phase2_size（目标最坏 < 50 卡时）与 e2e 场景；(B) 新分支 `TimeLovercc/smollm3-base`（worktree `/home/zzg5107/orca/workspaces/muon_step_graft/smollm3-base`，自 6afb4ed）：启动脚本改底座、补 guard_selftest.json、3B 显存估算与等价修复（graft_e 不全量缓存、必要时梯度检查点）、CPU 等价校验、prereg 加后备底座小节，不冻结。
+- 子代理回报后：主会话独立复核（A 的 diff 不碰 code_sha 五个文件、phase2_size 数字自己复跑一次），A 的两提交送 sv0（说明 C1 已单独提交，因而重冻结提交只剩清单、CAP、冻结行）；B 的分支送 sv0 预审。若清空：本轮子代理若仍在跑，重启后用 `git log TimeLovercc/phase2-rev`、`git log TimeLovercc/smollm3-base` 看是否已提交。
