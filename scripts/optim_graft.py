@@ -187,19 +187,21 @@ class GraftOptimizer(torch.optim.Optimizer):
         params = [p for p in mgroup["params"] if p.grad is not None]
         for p in params:
             assert p.ndim == 2, (p.shape,)
-        if self.arm == "graft_e":
-            dirs, sa, sm = [], 0.0, 0.0
+        if self.arm == "graft_e":  # park u_muon in each matrix's dead fp32 grad buffer (bit-identical, cuts 3B peak VRAM)
+            norms, sa, sm = [], 0.0, 0.0
             for p in params:
+                assert p.grad.dtype == torch.float32, (p.shape, p.grad.dtype)
                 g = p.grad.float()
                 ua = self._adam_dir(p, g, mgroup)
                 um = self._muon_dir(p, g, mgroup)
                 na, nm = self._norms(ua, um)
                 sa, sm = sa + na * na, sm + nm * nm
-                dirs.append((um, na, nm))
+                p.grad.copy_(um)
+                norms.append((na, nm))
             s = math.sqrt(sa / sm)
             applied_sq = 0.0
-            for p, (um, na, nm) in zip(params, dirs):
-                u = um * s
+            for p, (na, nm) in zip(params, norms):
+                u = p.grad.mul_(s)
                 applied_sq += float(u.pow(2).sum())
                 self._apply(p, u, lr, stats, (na, nm))
             stats["graft_norm_relerr_max"] = abs(math.sqrt(applied_sq) - math.sqrt(sa)) / math.sqrt(sa)

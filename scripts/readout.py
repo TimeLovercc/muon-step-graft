@@ -119,8 +119,9 @@ DEV = np.sort(_perm[:DEV_N])
 TEST = np.sort(_perm[DEV_N:])
 
 
-def run_dir(out, arm, lr, aux, seed):
-    return os.path.join(out, "runs", f"{arm}_lr{lr:g}_aux{aux:g}_s{seed}")
+def run_dir(out, arm, lr, aux, seed, matrix_wd=0.0):
+    wd_tag = "" if matrix_wd == 0.0 else f"_wd{matrix_wd:g}"
+    return os.path.join(out, "runs", f"{arm}_lr{lr:g}_aux{aux:g}{wd_tag}_s{seed}")
 
 
 def diverged(d):
@@ -153,12 +154,17 @@ def cs(d):
     return {t: np.array([per[t][k] for k in sorted(per[t])]) for t in TASKS}
 
 
-def frozen():
-    return json.load(open(os.path.join(HERE, "..", "prereg", "frozen_manifest.json")))
+def manifest_path_for_out(out):
+    return os.path.abspath(os.path.join(out, "..", "data", "run_manifest.json"))
+
+
+def frozen(out):
+    return json.load(open(manifest_path_for_out(out)))
 
 
 def check_frozen(d):
-    man = frozen()
+    out = os.path.dirname(os.path.dirname(os.path.abspath(d)))
+    man = frozen(out)
     rec = json.load(open(os.path.join(d, "diverged.json" if diverged(d) else "train_summary.json")))
     assert rec["code_sha"] == man["code_sha"] and rec["data_sha"] == man["data_sha"], ("run not made by the frozen code/data", d)
     if not diverged(d):

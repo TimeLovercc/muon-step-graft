@@ -35,6 +35,7 @@ MOMENTUM = 0.95
 WARMUP_RATIO = 0.03
 LOG_EVERY = 50
 PER_MATRIX_EVERY = 250
+ACT_CKPT_BASES = ("smollm3-3b",)
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--base", required=True, choices=list(BASES))
@@ -57,6 +58,9 @@ tok = AutoTokenizer.from_pretrained(MODEL, revision=MODEL_REV)
 model = AutoModelForCausalLM.from_pretrained(MODEL, revision=MODEL_REV, dtype=torch.float32, attn_implementation="sdpa").cuda()
 model.config.use_cache = False
 model.train()
+if args.base in ACT_CKPT_BASES:
+    model.activation_checkpointing_enable({"use_reentrant": False})
+assert model.is_activation_checkpointing == (args.base in ACT_CKPT_BASES), (args.base, model.is_activation_checkpointing)
 for name, t in list(model.named_parameters()) + list(model.named_buffers()):
     assert t.device.type == "cuda", (name, t.device)
     assert torch.isfinite(t).all(), name
@@ -78,9 +82,10 @@ for r in rows:
 
 g = torch.Generator().manual_seed(args.seed)
 order = torch.randperm(len(examples), generator=g).tolist()
-if args.smoke:  # first smoke step = the 32 longest examples, so the peak memory is measured
+if args.smoke:  # second smoke step = the 32 longest examples, so peak memory is measured with optimizer states allocated
     longest = sorted(range(len(examples)), key=lambda i: -len(examples[i][0]))[:GLOBAL_BATCH]
-    order = longest + [i for i in order if i not in set(longest)]
+    rest = [i for i in order if i not in set(longest)]
+    order = rest[:GLOBAL_BATCH] + longest + rest[GLOBAL_BATCH:]
 steps_per_epoch = len(order) // GLOBAL_BATCH
 total_steps = steps_per_epoch if args.max_steps is None else args.max_steps
 schedule_steps = steps_per_epoch  # the smoke uses the real schedule's first steps
@@ -158,7 +163,8 @@ for step in range(1, total_steps + 1):
 summary = {"base": args.base, "model": MODEL, "model_rev": MODEL_REV, "code_sha": CODE_SHA, "data_sha": DATA_SHA, "arm": args.arm, "lr": args.lr,
            "aux_lr": args.aux_lr, "matrix_wd": args.matrix_wd, "seed": args.seed, "steps": total_steps, "loss_tokens": loss_tokens_total,
            "seq_tokens": seq_tokens_total, "wall_s": time.time() - t0, "max_mem_reserved_mib": torch.cuda.max_memory_reserved() / 2**20,
-           "n_matrix_params": len(matrix), "n_aux_params": len(aux), "aux_names_sample": names_a[:6]}
+           "n_matrix_params": len(matrix), "n_aux_params": len(aux), "aux_names_sample": names_a[:6],
+           "act_ckpt": model.is_activation_checkpointing}
 
 if args.smoke:
     moved = {}
@@ -174,7 +180,9 @@ if args.smoke:
     if args.arm in STATIC_ARMS:  # the smoke runs past the calibration window: multipliers frozen, AdamW moments freed
         mech_ok = os.path.exists(os.path.join(args.out, "static_mult.json")) and "exp_avg" not in opt.state[matrix[0]]
     summary["mechanism_ok"] = mech_ok
-    summary["smoke_pass"] = mech_ok and not summary["params_not_moved"] and summary["max_mem_reserved_mib"] < 88000
+    card_total_mib = torch.cuda.get_device_properties(0).total_memory / 2**20
+    summary["card_total_mib"] = card_total_mib
+    summary["smoke_pass"] = mech_ok and not summary["params_not_moved"] and summary["max_mem_reserved_mib"] < 0.97 * card_total_mib
     json.dump(summary, open(os.path.join(args.out, "smoke_report.json"), "w"), indent=1)
     print(json.dumps(summary, indent=1))
     sys.exit(0 if summary["smoke_pass"] else 3)
