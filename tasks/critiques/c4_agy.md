@@ -1,0 +1,23 @@
+按致命程度排序，以下 4 个问题均独立于已完成三轮审查的统计与启动器逻辑，且在零 GPU 下即可立即收口。
+
+### 1. [P0] 核心机制不可分离，且即使阶段 1 全胜也产不出可执行设计规则
+- **证据**：[optim_graft.py](file:///home/zzg5107/orca/workspaces/muon_step_graft/phase2-rev/scripts/optim_graft.py#L30-L31) 将 Arm S 校准窗定在 `CALIB_FROM=51..100`，而 [train.py](file:///home/zzg5107/orca/workspaces/muon_step_graft/phase2-rev/scripts/train.py#L76) 的线性 warmup 为 `ceil(0.03*3125)=94` 步（此时 `b2=0.999` 的二阶矩远未稳定）；[stage1_prereg.md](file:///home/zzg5107/orca/workspaces/muon_step_graft/phase2-rev/prereg/stage1_prereg.md#L45-L48) 与 [#L179](file:///home/zzg5107/orca/workspaces/muon_step_graft/phase2-rev/prereg/stage1_prereg.md#L179) 因此把 S 降级为 `"descriptive only, no verdict"`。同时 Arm E 只匹配全局标量，未设零 Adam 状态的逐矩阵权重范数基线（如 [c1_literature.md](file:///home/zzg5107/orca/workspaces/muon_step_graft/personal/tasks/critiques/c1_literature.md#L42-L43) 提及的 OrScale `||W_l||` trust ratio）。
+- **审稿人视角**：即便 `f_C >= 0.7` 且 `a_CE >= 0.3`，审稿人仍会以两点拒稿：(1) `C > E` 混杂了“静态逐矩阵步长分配”与“逐步自适应的 Adam 二阶矩动态调节”，无法证明论文核心主张 H1；(2) Arm C 需同时维护 AdamW 与 Muon 状态（3 倍优化器显存），无人会用，而“在 Muon 里每步套 AdamW 范数所以像 AdamW”缺乏反直觉设计与落地法则。
+- **最小零 GPU 行动**：在合并 `phase2-rev` 冻结阶段 1b 前，将 S 校准窗移出 warmup（如步 201–250）并升格为带判定阈值的正式臂（`f_S`），同时预注册一个无 Adam 状态的 `||W_l||`-比例静态缩放对照（区分“纯权重尺度失配”与“梯度自适应范数”）。
+
+### 2. [P0] 单 1.5B 模型、单数学任务且缺乏“切换失配”因果归因
+- **证据**：[stage1_prereg.md](file:///home/zzg5107/orca/workspaces/muon_step_graft/phase2-rev/prereg/stage1_prereg.md#L17-L19) 承认阶段 1 无法证明差距来自预训练优化器切换；[#L83](file:///home/zzg5107/orca/workspaces/muon_step_graft/phase2-rev/prereg/stage1_prereg.md#L83) 指出唯一底座 `olmo2-1b` 的 Dolmino 中期训练已含 GSM8K 风格数学数据；5 个常识任务仅测被动遗忘，微调任务只有 MetaMathQA 一类。
+- **审稿人视角**：单靠一个 1.5B 模型和一条数学微调链，既无法区分“跨阶段切换惩罚”与“Moonlight-Muon 本身在短程数学 SFT 弱于 AdamW”，也无法满足 ICML 对跨模型或跨任务外推的底线要求。
+- **最小零 GPU 行动**：现在就将阶段 2 最小扩张矩阵写死进 §10：(a) 若保留“切换归因”主张，立刻在零 GPU 下对已核实的配对小模型 `OptimizerStudy/adamw_1.2b_8` 对 `muon_1.2b_8`（[c1_literature.md](file:///home/zzg5107/orca/workspaces/muon_step_graft/personal/tasks/critiques/c1_literature.md#L67)）做 CPU precheck（单次成本比 3B 更低），建立预训练×微调 2×2 交互；(b) 最便宜的外部效度组合是在已通过 CPU precheck 的 [smollm3-3b](file:///home/zzg5107/orca/workspaces/muon_step_graft/personal/results/stage0_smollm3/precheck_report.json#L13-L79)（3.08B，第二家族 + 2 倍规模 + 共享 embedding 对照 `olmo2-1b` 非共享与 QK-norm）只跑精简确认臂（A/B/C/S），并在低成本 `olmo2-1b` 上预注册第二个非数学微调任务（如代码或通用指令）。
+
+### 3. [P0] Phase-1 门槛失败时无已预注册的可发表退路，且首要竞品全文未核对
+- **证据**：[stage1_prereg.md](file:///home/zzg5107/orca/workspaces/muon_step_graft/phase2-rev/prereg/stage1_prereg.md#L142-L144) 规定若 `TUNED_AUX_ONLY_FAIL` 或 `NO_GAP`，该底座直接停止嫁接；[#L116](file:///home/zzg5107/orca/workspaces/muon_step_graft/phase2-rev/prereg/stage1_prereg.md#L116) 规定遗忘差距 `F_B - F_A` 不参与过闸。然而 [c1_literature.md](file:///home/zzg5107/orca/workspaces/muon_step_graft/personal/tasks/critiques/c1_literature.md#L7-L8) 与 [#L72-L75](file:///home/zzg5107/orca/workspaces/muon_step_graft/personal/tasks/critiques/c1_literature.md#L72-L75) 显示，Bagai 等人（NeurIPS 2026 OPT）已报告调优 `aux_lr` 后 NLL 差距消失，且团队尚未核对原文 PDF，阶段 1a 也没复现 Can Muon 耦合 `aux_lr = matrix_lr`（`b2=0.95`）的原始设置。
+- **审稿人视角**：若调优 `aux_lr` 后 GSM8K 差距消失，当前计划直接空手终止：无耦合对照就无法证明是 `aux_lr` 解耦消除了 Can Muon 差距；且 Bagai 等人只测 NLL，若下游遗忘差距 `F_B - F_A` 依然显著却被硬截断，会白白丢掉真正存活的现象。
+- **最小零 GPU 行动**：立即用 mmini 浏览器核对 Bagai 等人 PDF 全文；在预注册中补齐负结果分支：增加 seed-0 的 Can Muon 耦合对照（`aux_lr = matrix_lr, b2 = 0.95`），并规定当 GSM8K 差距经 `aux_lr` 调优消失但遗忘差距 `F_B - F_A >= 2.0`（CI > 0）仍在时，转向“遗忘主导嫁接”或“跨阶段切换惩罚消解审计”成文。
+
+### 4. [P1] 阶段 1b 的残余混淆：`wd=0`、动量绑定与 `f_C_tuned` 辅助组不对齐
+- **证据**：[optim_graft.py](file:///home/zzg5107/orca/workspaces/muon_step_graft/phase2-rev/scripts/optim_graft.py#L22) 全程 `wd=0`，但 `olmo2-1b` 与 `smollm3-3b` 均以 `wd=0.1` 预训练，且 Moonlight 依赖 WD 抑制 Muon 权重范数漂移；[#L76-L89](file:///home/zzg5107/orca/workspaces/muon_step_graft/phase2-rev/scripts/optim_graft.py#L76-L89) 与 [stage1_prereg.md](file:///home/zzg5107/orca/workspaces/muon_step_graft/phase2-rev/prereg/stage1_prereg.md#L56-L57) 将 Adam `b1=0.9` EMA 与 Muon `0.95` Nesterov 混入“方向”；[#L155](file:///home/zzg5107/orca/workspaces/muon_step_graft/phase2-rev/prereg/stage1_prereg.md#L155) 与 [#L174-L176](file:///home/zzg5107/orca/workspaces/muon_step_graft/phase2-rev/prereg/stage1_prereg.md#L174-L176) 让 C 固定在 `aux=1e-5` 却拿去和 `A_tuned, B_tuned` 算 `f_C_tuned`。
+- **审稿人视角**：`wd=0` 会被质疑放大了 Muon 独有的范数漂移；若 H0 胜出，无法分离正交化与动量差异；若 `A_tuned/B_tuned` 均偏爱更高 `aux_lr`，固定 `aux=1e-5` 的 C 会被误伤降级为 `equal_aux_only`。
+- **最小零 GPU 行动**：在 `phase2-rev` 冻结前，将 `f_C_tuned` 对应臂改用调优后的共同 `aux_lr`（或同步对齐 `aux_B_tuned`），并在 §10 预登记 `wd=0.01/0.1` 稳健性复核与（若 H0 胜出时的）动量匹配对照。
+
+MOST FATAL: 阶段 1b 的 Arm C 混杂了静态逐矩阵步长分配与动态逐矩阵二阶矩适应，而唯一面向实用化的静态 Arm S 在 warmup 内校准并被降级为仅作描述且缺少 `||W_l||`（OrScale）无状态对照，导致即便所有计划实验完美通过，论文仍既未真正分离核心机制，也拿不出任何实践者会采用的轻量设计规则。
