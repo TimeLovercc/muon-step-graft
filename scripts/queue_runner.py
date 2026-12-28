@@ -516,16 +516,17 @@ def phase2(R):
     complete = {arm: not best_lr(R.out, arm)[2] for arm in SCALE_ARM}
     cells = [tuple(g["cells"][k]) for k in ("A_eq", "B_eq", "A_tuned", "B_tuned")]
     tuned = [c for c in cells[2:] if c not in cells[:2]]
-    c_tuned = [c_tuned_cell(g, best_lr(R.out, "graft_c")[0])] if tuned and complete["graft_c"] else []
+    c_tuned = ([c_tuned_cell(g, best_lr(R.out, "graft_c")[0])]
+               if tuned and complete["graft_c"] and g["cells"]["B_tuned"][2] != AUX_MAIN else [])  # else it is C's own cell
     json.dump({**plan, "graft_search_complete": complete, "tuned_cells_trained": tuned, "c_at_b_tuned_aux": c_tuned},
               open(f"{R.out}/phase2_plan.json", "w"), indent=1)
     if not (complete["graft_c"] and complete["graft_d"]):
         R.event("SEARCH_INCOMPLETE_PHASE2: C or D DEV-best at a grid edge after its extension", complete=complete)
         raise Halt(7, "SEARCH_INCOMPLETE_PHASE2: the primary verdict cannot be decisive on this base; no seed runs; report to sv0")
     arms = [a for a in FULL_ARMS if a not in SCALE_ARM or complete[a]]
-    settle(R, lambda: [(arm, best_lr(R.out, arm)[0], AUX_MAIN, s) for arm in arms for s in range(1, n)] +
-           [(arm, lr, aux, s) for arm, lr, aux in tuned for s in range(1, n)] +
-           [(arm, lr, aux, s) for arm, lr, aux in c_tuned for s in range(n)])
+    settle(R, lambda: list(dict.fromkeys([(arm, best_lr(R.out, arm)[0], AUX_MAIN, s) for arm in arms for s in range(1, n)] +
+                                         [(arm, lr, aux, s) for arm, lr, aux in tuned for s in range(1, n)] +
+                                         [(arm, lr, aux, s) for arm, lr, aux in c_tuned for s in range(n)])))
     readout(R)
 
 

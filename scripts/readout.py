@@ -43,14 +43,14 @@ Run grid (seed 0 unless said otherwise; every run of every arm is evaluated on G
         `seeds_for_full` field is superseded).
   full  (Stage 1b). Every arm at AUX_MAIN and its DEV-best matrix lr; cells A_tuned, B_tuned of the gate when they differ.
           f_C = (C-B)/(A-B)  f_E = (E-B)/(A-B)  a_CE = (C-E)/(A-B)  r_D = (A-D)/(A-B)  f_S = (S-B)/(A-B)
-          f_C_tuned = (C - B_tuned)/(A_tuned - B_tuned)
+          f_C_tuned = (C_at_B_tuned_aux - B_tuned)/(A_tuned - B_tuned)
         Intervals (cycle 3, the gate's variance model; the 3-seed percentile bootstrap undercovers): every reading is a linear
         combination Z of cell scores (points), per seed and per TEST cluster (GSM8K) or per commonsense item (forgetting);
         CI = Z +- t(0.975, df) sqrt(v_seed + v_unit), v_seed = var of per-seed Z / n, v_unit = var of seed-averaged per-cluster Z
         / N (forgetting: sum over the five tasks of (1/5)^2 var of per-item Z / N_t), df by Welch-Satterthwaite. A ratio
         num/den has the Fieller-type set {tau : |Z(num - tau den)| <= its t half-width} on the tau grid [-3, 4] (hull reported);
         a set touching the grid edge is unbounded (null).
-        Arm groups: primary {A, B, C, D}; allocation {E}; descriptive {S}; tuned {A_tuned, B_tuned}. A diverged selected run, a
+        Arm groups: primary {A, B, C, D}; allocation {E}; descriptive {S}; tuned {A_tuned, B_tuned, C_at_B_tuned_aux}. A diverged selected run, a
         DEV-best at a grid edge or a strict parse rate < 0.95 voids only the readings of its own group (primary: the verdict is
         inconclusive; E: the allocation sub-verdict is unavailable; S: f_S is not reported; tuned: see below).
         Primary verdict on GSM8K TEST:
@@ -62,9 +62,6 @@ Run grid (seed 0 unless said otherwise; every run of every arm is evaluated on G
         f_C_tuned = (C_at_B_tuned_aux - B_tuned)/(A_tuned - B_tuned) >= 0.5 and lo(f_C_tuned) > 0 (C beats B at B's own tuned aux
         lr, both at that aux); otherwise the final verdict is magnitude_supported_equal_aux_only. A refuted verdict reports
         f_C_tuned only.
-  negative (cycle 4, prereg 5.9): for a final failed gate, both gap readings and their paired difference, the forgetting gap
-        F_B - F_A at both readings (t intervals as in full), and forgetting_led_followup_allowed = tuned-aux forgetting gap >=
-        MIN_FOLLOWUP_FORGET with CI low > 0.
         Norm-allocation sub-verdict, only when magnitude_supported (either form) and E is usable:
           per_matrix_norms    : a_CE >= 0.3 and lo(a_CE) > 0   (AdamW's per-matrix norms, static ratios and their time course,
                                                               beat one aggregate AdamW-norm scalar per step)
@@ -75,6 +72,10 @@ Run grid (seed 0 unless said otherwise; every run of every arm is evaluated on G
         Sensitivity (flexible extraction, GSM8K questions only, seeds after 0 only; seed 0 also chose the lrs): a supported
         verdict needs f_C >= 0.4 and r_D >= 0.2 in all three, a refuted one f_C <= 0.6 and r_D <= 0.6, else inconclusive;
         per_matrix_norms needs a_CE > 0 and aggregate_magnitude f_E >= 0.4 in all three, else the sub-verdict is inconclusive.
+  negative (cycle 4, prereg 5.9): for a final failed gate, both gap readings and their paired difference, the forgetting gap
+        F_B - F_A at both readings (t intervals as in full), and forgetting_led_followup_allowed = tuned-aux forgetting gap >=
+        MIN_FOLLOWUP_FORGET with CI low > 0. When the tuned cells equal the equal-aux
+        cells the difference is 'identical cells'. Refuses an intermediate gate.json (extension_needed).
   pareto (descriptive): seed-0 (TEST accuracy, forgetting) of every trained matrix lr of every arm at AUX_MAIN.
 
 Every run used by a reading or by an lr choice must carry the frozen train code_sha and data_sha, and its two eval summaries the
@@ -83,6 +84,7 @@ inconclusive (gate: not passed) with the run named; it is never scored.
 
 python -I readout.py <outputs_dir> gate|full|negative --seeds 0,1,2
 python -I readout.py <outputs_dir> pareto
+python -I readout.py <outputs_dir> phase2_size  (sv0 C2: lattice, run count and card-h for the round-2 READY)
 python -I readout.py <outputs_dir> grid <arm>          (matrix lrs the runner must train next, at AUX_MAIN)
 python -I readout.py <outputs_dir> auxgrid <arm>       (aux lrs the runner must train next, at the arm's DEV-best matrix lr)
 """
@@ -460,8 +462,10 @@ def negative(out, seeds):
     g = json.load(open(os.path.join(out, "gate.json")))
     assert g["cause"] in ("TUNED_AUX_ONLY_FAIL", "REVERSED", "NO_GAP", "UNDERPOWERED_NONPOSITIVE_GAP", "UNDERPOWERED_AFTER_EXTENSION"), \
         ("negative report is for a final gate reading that was not a pass and not a search failure", g["cause"])
+    assert not g["extension_needed"], "gate.json is an intermediate reading (seeds 3-4 pending)"
     assert seeds == g["seeds"], (seeds, g["seeds"])
     cells = {k: tuple(v) for k, v in g["cells"].items()}
+    same = cells["A_tuned"] == cells["A_eq"] and cells["B_tuned"] == cells["B_eq"]
     bad = diverged_cells(out, cells, seeds)
     assert not bad, ("diverged selected run; the report names the cause only", bad)
     G, Gf, G8, CS, info = load(out, cells, seeds)
@@ -470,7 +474,9 @@ def negative(out, seeds):
     rows = {"gap_equal_aux": ("gsm", {"A_eq": 1, "B_eq": -1}), "gap_tuned_aux": ("gsm", {"A_tuned": 1, "B_tuned": -1}),
             "gap_reduction_equal_minus_tuned": ("gsm", {"A_eq": 1, "B_eq": -1, "A_tuned": -1, "B_tuned": 1}),
             "forget_gap_equal_aux": ("cs", {"B_eq": 1, "A_eq": -1}), "forget_gap_tuned_aux": ("cs", {"B_tuned": 1, "A_tuned": -1})}
-    rep = {}
+    if same:  # both arms kept AUX_MAIN and their matrix lr: the two readings are one, the reduction is 0 by construction
+        del rows["gap_reduction_equal_minus_tuned"]
+    rep = {"gap_reduction_equal_minus_tuned": "identical cells"} if same else {}
     for name, (ruler, w) in rows.items():
         t = gsm_terms(G, w) if ruler == "gsm" else cs_terms(F, w)
         rep[name] = {"point": float(t[0]), "ci95": t_ci(t)}
@@ -481,6 +487,28 @@ def negative(out, seeds):
     print(json.dumps({k: res[k] for k in ["cause", "gap_equal_aux", "gap_tuned_aux", "gap_reduction_equal_minus_tuned",
                                           "forget_gap_equal_aux", "forget_gap_tuned_aux", "forgetting_led_followup_allowed"]},
                      indent=1))
+
+
+def phase2_size(out):
+    """sv0 C2: the round-2 READY prints this from gate.json and stageA_gate.json: each graft arm's lattice, the run count
+    (sweeps before extensions, at most one extension per graft arm, seed runs, tuned-cell runs, C_at_B_tuned_aux runs) and the
+    card-h at Stage A's measured job time; CAP is set from it, and over 50 card-h the round goes to the user first."""
+    g = json.load(open(os.path.join(out, "gate.json")))
+    assert g["pass"], "phase 2 only follows a passed gate"
+    n, n_g = gate_seed_plan(g)["n_seeds"], len(g["seeds"])
+    lattice = {arm: graft_grid(out, arm) for arm in SCALE_ARM}
+    cells = [tuple(g["cells"][k]) for k in ("A_eq", "B_eq", "A_tuned", "B_tuned")]
+    tuned = [c for c in cells[2:] if c not in cells[:2]]
+    c_tuned = 1 if tuned and g["cells"]["B_tuned"][2] != AUX_MAIN else 0
+    runs = {"sweeps": sum(len(v) for v in lattice.values()), "extensions_max": len(SCALE_ARM),
+            "graft_seeds": len(SCALE_ARM) * (n - 1), "ab_equal_aux_seeds": 2 * (n - n_g), "tuned_cell_seeds": len(tuned) * (n - n_g),
+            "c_at_b_tuned_aux": c_tuned * n}
+    t_job = json.load(open(os.path.join(out, "stageA_gate.json")))["t_job_card_h"]
+    total = sum(runs.values())
+    res = {"n_seeds": n, "lattice": lattice, "runs": runs, "runs_max": total, "t_job_card_h": t_job,
+           "card_h_max": total * t_job, "over_50_card_h": bool(total * t_job > 50)}
+    json.dump(res, open(os.path.join(out, "phase2_size.json"), "w"), indent=1)
+    print(json.dumps(res, indent=1))
 
 
 PRIMARY = ("adamw", "muon", "graft_c", "graft_d")
@@ -510,7 +538,8 @@ def full(out, seeds):
     tuned_distinct = [tuple(g["cells"]["A_tuned"]), tuple(g["cells"]["B_tuned"])] != [tuple(g["cells"]["A_eq"]), tuple(g["cells"]["B_eq"])]
     if tuned_distinct:
         cells["A_tuned"], cells["B_tuned"] = tuple(g["cells"]["A_tuned"]), tuple(g["cells"]["B_tuned"])
-        cells["C_at_B_tuned_aux"] = c_tuned_cell(g, picks["graft_c"][0])
+        if picks["graft_c"][0] is not None:
+            cells["C_at_B_tuned_aux"] = c_tuned_cell(g, picks["graft_c"][0])
     void = {grp: [] for grp in ("primary", "allocation", "descriptive", "tuned")}
     for arm in FULL_ARMS:
         if picks[arm][2]:
@@ -637,6 +666,9 @@ def main():
         return
     if mode == "pareto":
         pareto(out)
+        return
+    if mode == "phase2_size":
+        phase2_size(out)
         return
     assert sys.argv[3] == "--seeds", sys.argv
     {"gate": gate, "full": full, "negative": negative}[mode](out, [int(s) for s in sys.argv[4].split(",")])

@@ -2,7 +2,10 @@
 # percentile-bootstrap inversion (readout.ratio_ci, 1,500 draws). Generator cov_sim.py in this folder: true f_C = 0.5, gap 6 points,
 # 919 TEST clusters, Gaussian cluster scores (shared difficulty sd 0.25, arm x cluster sd 0.12, cell noise sd 0.17), per-arm seed
 # effect sd seed_sd with share rho common to all arms. An unbounded set (None) counts as covering: the verdict rules read it as
-# (-inf, inf). Run on mmc 2026-12-27 19:50 EST, seeds 7 and 8.
+# (-inf, inf). Exact calls (sv0 C3), from the phase2-rev worktree with UV_PROJECT_ENVIRONMENT=/home/zzg5107/muon_step_graft_work/venv:
+#   uv run --locked python -I results/stage1b_design/cov_sim.py 0.004:0.5,0.008:0.5,0.008:0.0 7   (last six lines)
+#   uv run --locked python -I results/stage1b_design/cov_sim.py 0.015:0.0,0.025:0.0,0.025:0.5 8   (first six lines)
+# (sv0 reran seed 8 on the first regimes and got 0.972 / 0.970 vs 0.978 / 0.960 here: Monte Carlo error at 600 reps.) Run on mmc 2026-12-27 19:50 EST, seeds 7 and 8.
 n=3 seed_sd=1.5pt rho=0.0: new t-inversion coverage 0.947 (600 reps, unbounded 0.31, median width 1.44) | old percentile-bootstrap coverage 0.880 (150 reps, unbounded 0.07)
 n=3 seed_sd=2.5pt rho=0.0: new t-inversion coverage 0.980 (600 reps, unbounded 0.66, median width 1.93) | old percentile-bootstrap coverage 0.853 (150 reps, unbounded 0.20)
 n=3 seed_sd=2.5pt rho=0.5: new t-inversion coverage 0.965 (600 reps, unbounded 0.41, median width 1.61) | old percentile-bootstrap coverage 0.867 (150 reps, unbounded 0.05)

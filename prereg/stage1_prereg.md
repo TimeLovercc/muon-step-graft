@@ -209,7 +209,7 @@ phase-1 run stays valid).
   (forgetting); CI = Z +- t(0.975, df) sqrt(v_seed + v_unit), df by Welch-Satterthwaite; a ratio num/den has the
   Fieller-type set {tau : |Z(num - tau den)| <= its t half-width} on the tau grid [-3, 4]; a set reaching the grid edge is
   unbounded. Synthetic coverage check: `results/stage1b_design/coverage_sim.txt`.
-- Arm groups: primary {A, B, C, D}, allocation {E}, descriptive {S}, tuned {A_tuned, B_tuned}. A diverged selected run, a
+- Arm groups: primary {A, B, C, D}, allocation {E}, descriptive {S}, tuned {A_tuned, B_tuned, C_at_B_tuned_aux}. A diverged selected run, a
   DEV-best at a grid edge or strict parse < 0.95 voids only its own group's readings (primary: inconclusive; E: allocation
   sub-verdict unavailable; S: f_S not reported).
 - Primary verdict (TEST, strict, cluster scores):
@@ -245,11 +245,12 @@ Measured nothing yet. Estimate for olmo2-1b on RTX PRO 6000 Blackwell: ~0.75 car
   (26 runs on the path without extensions; extensions add at most 6 sweep runs and 8 seed runs). Hard ledger cap `CAP=40`
   card-h cumulative in `bash/run_stage1.sh` (sv0 G6: first round <= 30-40); Stage A's projection gate stops before phase 1 if
   measured job time x 26 + spent would pass the cap, and the ledger cap stops any extension that would.
-- Round 2 (separate READY after the gate): phase 2, 16-24 sweep runs (4-5 levels per graft arm, up to 4 extensions) +
-  4(n-1) graft seed runs + 2(n - n_gate) A/B equal-aux seed runs + up to 2(n - n_gate) tuned-cell runs + n runs of
-  C_at_B_tuned_aux when the tuned cells differ: 24-35 runs (about 23-33 card-h at 0.95 card-h per run) at n = n_gate = 3,
-  40-53 runs (about 38-50 card-h) at n = 5 after a 3-seed gate; the cap is raised only with that READY, and an early stop (C or
-  D at a grid edge) ends it after the sweeps.
+- Round 2 (separate READY after the gate): phase 2 = sweep runs on the four graft lattices (12-32 before extensions, growing
+  with b_A/b_B: 16 at b_A 2e-5, b_B 5e-5; 32 at b_A 5e-6, b_B 2e-4) plus at most 4 extensions, 4(n-1) graft seed runs,
+  2(n - n_gate) A/B equal-aux seed runs, up to 2(n - n_gate) tuned-cell runs, and n runs of C_at_B_tuned_aux when the tuned
+  cells differ and B_tuned's aux lr is not AUX_MAIN. sv0 C2: the round-2 READY prints `readout.py phase2_size` (each lattice,
+  the run count and the card-h at Stage A's measured job time) and sets CAP from it; over 50 card-h the round goes to the user
+  before sv1. An early stop (C or D at a grid edge) ends the round after the sweeps.
 - Launcher (sv0 C1-C3): refuses to start between 04:20 and 07:05 New York; runs the runner under `setsid timeout` ending at
   the next 04:42 New York (or 34 h if sooner) with KILL 60 s later, printing the wall in a START line; checks that the runner
   leads its own process group before installing its signal trap (else kills it, exit 13); on any end it gives the group TERM,
