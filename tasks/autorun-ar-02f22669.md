@@ -47,3 +47,11 @@
 ### sv0 裁决后（2026-12-27 19:18 EST）
 - sv0 19:11 EST 带条件接受（裁决全文 `mmc:/home/zzg5107/orca/workspaces/idea-survey/main/tmp/sv0-job/ruling-mgs-stage1-prereg.txt`）。C1-C4、W1-W4、R1 已在一次重新冻结提交 1220ec4 中完成（code_sha 变为 f9358885，因 train.py 注释改动），diff 已发 sv0 复核；HEAD 9d25ad3。
 - **下一步**：等 sv0 对 diff 的 OK；然后向 sv1 发 READY round 1（三次启动：--smoke、--stageA、--phase1，每次有 START/END；CAP 40；一卡一任务；READY 须声明 smoke 实测的训练 max_memory_reserved、vLLM 0.40 x 卡、lm_eval 0.45 x 卡；phase1 只在 smoke_gate ok、stageA_gate ok 且主会话读过 stageA_samples.json 后启动；rc 9 停在 04:25 前的需 07:05 后由 sv1 决定重启）。任何非 PASS 的门控结果（看 gate.json 的 cause）先报 sv0，再申请下一个底座。
+
+### 第 3 轮（cy-2a5061c3，improved，0 GPU-h，commit 1edfee3，2026-12-27 19:52 EST）
+- 19:21 EST 向 sv1 发出 READY round 1（冻结 1220ec4；先只要 smoke 的 GO，要一张空余 ≥ 50 GB 的卡；smoke 实测训练峰值后再发一条带实测值的消息申请 --stageA；--phase1 在 smoke_gate、stageA_gate 都 ok 且读过 stageA_samples.json 后）。19:52 时 sv1 正在处理别的项目的长回合，尚未回复。拿到 GO 后在 tmux `mgs-s1` 里跑：`cd /home/zzg5107/orca/workspaces/muon_step_graft/personal && GPUS=<k> bash bash/run_stage1.sh --smoke`。
+- 第二阶段（嫁接臂）判读规则在独立分支 `TimeLovercc/phase2-rev`（worktree `/home/zzg5107/orca/workspaces/muon_step_graft/phase2-rev`，da3fc68，已推送）修订：t 反演区间、t 分位种子计划、覆盖两锚点的嫁接网格、C/D 触边扫参后 exit 7、分组作废、tuned_aux 复核、敏感性扩展、cause 顺序（sv0 R2）。19:50 EST 送 sv0（meta）审。**严禁在 round 1 期间把它合并进 personal 的 scripts/**（runner 每个 job 都从 personal/scripts 起子进程，改文件会改正在跑的阶段）；合并与重冻结只在 phase-1 END 之后、读 gate.json 之前，并在同一次重冻结里设第二轮 CAP。
+- 证据：分支上 `results/stage1b_design/coverage_sim.txt`、`e2e_scenarios.txt`；挑刺与核验 `tasks/critiques/c3_agy.md`、`c3_verify_agy.md`。
+- 后备底座 smollm3-3b CPU 预检通过（`results/stage0_smollm3/`；工作目录 `/home/zzg5107/muon_step_graft_work/smollm3-3b/`）。它要真正上 GPU 还需要：按底座分开的冻结清单（现在 check_frozen 只认一个 `prereg/frozen_manifest.json` 且 base 固定 olmo2-1b）、自己的启动脚本、sv0 审和 smoke 测显存（嫁接臂状态约 61 GB，加激活可能逼近 88,000 MiB）。
+- 异构挑刺改用 agy：`agy --model gemini-4-neon-high --sandbox --dangerously-skip-permissions --disable-slash-commands --print-timeout 40m -p "<提示>" < /dev/null > <文件> 2>&1`。
+- 第 4 轮已开始挑刺（`tasks/critiques/c4_prompt.txt` → `c4_agy.md`，问项目层面最致命的短板：门控失败时有没有可发表结果、第二底座/任务轴、C/D/E/S 能否真正分离、结论是否可操作）。
