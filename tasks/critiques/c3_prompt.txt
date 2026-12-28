@@ -1,0 +1,13 @@
+You are an adversarial, read-only reviewer (an ICML 2027 area chair who wants to reject). Do NOT edit, create or delete any file; do not run GPU code; do not download anything. Read only.
+
+Repository: the current directory (muon-step-graft, "mgs"). Read prereg/stage1_prereg.md (frozen preregistration), scripts/optim_graft.py (update rules for arms A,B,C,D,E,S), scripts/train.py, scripts/readout.py (gate + 2x2 readout), scripts/queue_runner.py (phase1/phase2 job orchestration), and BRIEF.md. Phase 1 (the gap-premise gate) has been reviewed three times and is about to run on GPU; DO NOT spend effort on phase-1 launcher/process-safety details.
+
+Your job: find the most fatal flaws in Stage 1b / phase 2 (the 2x2 graft arms C, D, E, S and the H1/H0/allocation verdicts in readout.py and prereg section 6) that would make a decisive verdict WRONG, UNINTERPRETABLE, or REJECTABLE by reviewers, before phase 2 is booked. Examples of what to look for (verify against the code, do not assume):
+- whether arm C/D/E/S really isolate magnitude vs direction as claimed (e.g. Muon momentum 0.95 Nesterov vs Adam EMA; the per-matrix norm computed from which state; bias correction; warmup interaction; first steps when AdamW norm is tiny/huge)
+- whether the ratio statistics f_C=(C-B)/(A-B), r_D, a_CE, f_E and their Fieller-type intervals are computed correctly in readout.py (pairing across seeds/clusters, sign conventions, denominators near zero, which split DEV/TEST)
+- whether lr selection per arm (3 levels around a scale arm's DEV-best) can bias the verdict (e.g. C gets fewer lr candidates than A/B, grid edges, selection on DEV leaking into TEST)
+- whether the forgetting readout and the inconclusive rules are consistent with the code
+- any mismatch between prereg text and code
+- any missing control a reviewer would demand to accept "per-matrix step-size allocation explains the AdamW-vs-Muon fine-tuning gap"
+
+Output (plain markdown, <= 900 words): a ranked list of at most 5 issues, each with: severity (P0 = verdict wrong/uninterpretable, P1 = reviewer-rejectable, P2 = minor), exact file:line evidence (quote the line), a concrete failure scenario, and the smallest fix. End with one line "MOST FATAL: <one sentence>". If you find no P0/P1 issue, say so plainly instead of inventing one.

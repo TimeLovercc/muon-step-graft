@@ -1,0 +1,195 @@
+{
+ "step1": {
+  "base": "smollm3-3b",
+  "model": "HuggingFaceTB/SmolLM3-3B-Base",
+  "rev": "d78a42f79198603e614095753484a04c10c2b940",
+  "versions": {
+   "torch": "2.14.0",
+   "transformers": "5.27.1",
+   "vllm": "0.36.0",
+   "lm_eval": "0.4.13",
+   "datasets": "5.2.0"
+  },
+  "cache": "DynamicCache",
+  "n_params": 3075098624,
+  "matrix_tensors": 252,
+  "aux_tensors": 74,
+  "aux_names": [
+   "model.embed_tokens.weight",
+   "model.layers.0.input_layernorm.weight",
+   "model.layers.0.post_attention_layernorm.weight",
+   "model.layers.1.input_layernorm.weight",
+   "model.layers.1.post_attention_layernorm.weight",
+   "model.layers.2.input_layernorm.weight",
+   "model.layers.2.post_attention_layernorm.weight",
+   "model.layers.3.input_layernorm.weight",
+   "model.layers.3.post_attention_layernorm.weight",
+   "model.layers.4.input_layernorm.weight",
+   "model.layers.4.post_attention_layernorm.weight",
+   "model.layers.5.input_layernorm.weight",
+   "model.layers.5.post_attention_layernorm.weight",
+   "model.layers.6.input_layernorm.weight",
+   "model.layers.6.post_attention_layernorm.weight",
+   "model.layers.7.input_layernorm.weight",
+   "model.layers.7.post_attention_layernorm.weight",
+   "model.layers.8.input_layernorm.weight",
+   "model.layers.8.post_attention_layernorm.weight",
+   "model.layers.9.input_layernorm.weight",
+   "model.layers.9.post_attention_layernorm.weight",
+   "model.layers.10.input_layernorm.weight",
+   "model.layers.10.post_attention_layernorm.weight",
+   "model.layers.11.input_layernorm.weight",
+   "model.layers.11.post_attention_layernorm.weight",
+   "model.layers.12.input_layernorm.weight",
+   "model.layers.12.post_attention_layernorm.weight",
+   "model.layers.13.input_layernorm.weight",
+   "model.layers.13.post_attention_layernorm.weight",
+   "model.layers.14.input_layernorm.weight",
+   "model.layers.14.post_attention_layernorm.weight",
+   "model.layers.15.input_layernorm.weight",
+   "model.layers.15.post_attention_layernorm.weight",
+   "model.layers.16.input_layernorm.weight",
+   "model.layers.16.post_attention_layernorm.weight",
+   "model.layers.17.input_layernorm.weight",
+   "model.layers.17.post_attention_layernorm.weight",
+   "model.layers.18.input_layernorm.weight",
+   "model.layers.18.post_attention_layernorm.weight",
+   "model.layers.19.input_layernorm.weight",
+   "model.layers.19.post_attention_layernorm.weight",
+   "model.layers.20.input_layernorm.weight",
+   "model.layers.20.post_attention_layernorm.weight",
+   "model.layers.21.input_layernorm.weight",
+   "model.layers.21.post_attention_layernorm.weight",
+   "model.layers.22.input_layernorm.weight",
+   "model.layers.22.post_attention_layernorm.weight",
+   "model.layers.23.input_layernorm.weight",
+   "model.layers.23.post_attention_layernorm.weight",
+   "model.layers.24.input_layernorm.weight",
+   "model.layers.24.post_attention_layernorm.weight",
+   "model.layers.25.input_layernorm.weight",
+   "model.layers.25.post_attention_layernorm.weight",
+   "model.layers.26.input_layernorm.weight",
+   "model.layers.26.post_attention_layernorm.weight",
+   "model.layers.27.input_layernorm.weight",
+   "model.layers.27.post_attention_layernorm.weight",
+   "model.layers.28.input_layernorm.weight",
+   "model.layers.28.post_attention_layernorm.weight",
+   "model.layers.29.input_layernorm.weight",
+   "model.layers.29.post_attention_layernorm.weight",
+   "model.layers.30.input_layernorm.weight",
+   "model.layers.30.post_attention_layernorm.weight",
+   "model.layers.31.input_layernorm.weight",
+   "model.layers.31.post_attention_layernorm.weight",
+   "model.layers.32.input_layernorm.weight",
+   "model.layers.32.post_attention_layernorm.weight",
+   "model.layers.33.input_layernorm.weight",
+   "model.layers.33.post_attention_layernorm.weight",
+   "model.layers.34.input_layernorm.weight",
+   "model.layers.34.post_attention_layernorm.weight",
+   "model.layers.35.input_layernorm.weight",
+   "model.layers.35.post_attention_layernorm.weight",
+   "model.norm.weight"
+  ],
+  "tie_word_embeddings": true
+ },
+ "step2": {
+  "train_rows": 100000,
+  "sha256": "db17be9148342ed4969ea9f94700f19a2ece2be39192958e4d648fc5a6c7106f",
+  "hf_shuffle_mismatch_first2000": 0,
+  "max_len": 765,
+  "loss_tokens": 14426526,
+  "train_targets_with_strict_answer_line": 1.0,
+  "steps": 3125,
+  "gsm8k_test": 1319,
+  "lm_eval_docs": {
+   "piqa": 1838,
+   "openbookqa": 500,
+   "hellaswag": 10042,
+   "arc_easy": 2376,
+   "arc_challenge": 1172
+  }
+ },
+ "step3": {
+  "adamw": {
+   "min_frac_changed": 1.0,
+   "graft_relerr": 0.0,
+   "graft_cos": 1.0
+  },
+  "muon": {
+   "min_frac_changed": 0.9970703125,
+   "graft_relerr": 0.0,
+   "graft_cos": 1.0
+  },
+  "graft_c": {
+   "min_frac_changed": 0.9970703125,
+   "graft_relerr": 2.5294120027681884e-07,
+   "graft_cos": 0.9999996423721313
+  },
+  "graft_d": {
+   "min_frac_changed": 1.0,
+   "graft_relerr": 1.0048586029964437e-06,
+   "graft_cos": 0.9999989867210388
+  },
+  "graft_e": {
+   "min_frac_changed": 0.9970703125,
+   "graft_relerr": 4.199047929701524e-08,
+   "graft_cos": 1.0
+  },
+  "graft_s": {
+   "min_frac_changed": 0.9970703125,
+   "graft_relerr": 2.5294120027681884e-07,
+   "graft_cos": 0.9999996423721313
+  },
+  "aux_identical_across_arms": true
+ },
+ "step4": {
+  "adamw": {
+   "max_rel_err_per_step": [
+    4.743051507105633e-10,
+    6.094072357853975e-09,
+    7.471286700422297e-09,
+    9.984680637842303e-09
+   ]
+  },
+  "muon": {
+   "max_rel_err_per_step": [
+    3.42646822026893e-09,
+    6.51173470700428e-09,
+    8.51307202509588e-09,
+    9.375443532633199e-09
+   ]
+  },
+  "graft_c": {
+   "max_rel_err_per_step": [
+    6.905254146261086e-09,
+    9.144318191545153e-09,
+    9.922804800055474e-09,
+    1.2568477814056678e-08
+   ]
+  },
+  "graft_d": {
+   "max_rel_err_per_step": [
+    2.706393864571055e-08,
+    2.7355048004551463e-08,
+    2.7443267214266598e-08,
+    2.7445313577345587e-08
+   ]
+  },
+  "graft_e": {
+   "max_rel_err_per_step": [
+    6.924741224878517e-09,
+    9.153610314172056e-09,
+    9.728595706803844e-09,
+    9.766761621676778e-09
+   ]
+  },
+  "graft_s": {
+   "max_rel_err_per_step": [
+    6.905254146261086e-09,
+    9.144318191545153e-09,
+    9.922804800055474e-09,
+    1.015810191518085e-08
+   ]
+  }
+ }
+}
